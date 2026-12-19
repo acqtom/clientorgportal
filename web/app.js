@@ -42,18 +42,6 @@
     search: '<circle cx="7" cy="7" r="4.500"/><path d="m10.500 10.500 3.500 3.500"/>', down: '<path d="M8 2v8M4.500 7 8 10.500 11.500 7M3 13.500h10"/>', mail: '<rect x="1.500" y="3.500" width="13" height="9" rx="1.500"/><path d="m2 4.500 6 4.500 6-4.500"/>',
     target: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r=".500"/>',
   };
-  // Filled versions for the menu.
-  const SOLID = {
-    home: '<path d="M8 1.600 1.600 7.200V14h4.600v-4h3.600v4h4.600V7.200z"/>', chart: '<rect x="1.800" y="8" width="3.200" height="6" rx="1"/><rect x="6.400" y="2" width="3.200" height="12" rx="1"/><rect x="11" y="5" width="3.200" height="9" rx="1"/>',
-    trend: '<path d="M10 3h4.500v4.500l-1.600-1.600-4.400 4.400-2.800-2.500-3.300 3.600-1.300-1.300 4.600-4.900 2.800 2.500 3.100-3.100z"/>', book: '<path d="M4.600 1.500H13.500v8.700H4.900a1.300 1.300 0 0 0 0 2.600h8.600v1.700H4.700a2.700 2.700 0 0 1-2.700-2.700V4.100a2.600 2.600 0 0 1 2.600-2.600z"/>',
-    check: '<path fill-rule="evenodd" d="M8 1.400a6.600 6.600 0 1 0 0 13.200A6.600 6.600 0 0 0 8 1.400zm3.500 5.100L7.300 10.900 4.600 8.300l1.100-1.200 1.600 1.500 3.100-3.200z"/>', list: '<path fill-rule="evenodd" d="M4 1.500h8A1.500 1.500 0 0 1 13.500 3v10a1.500 1.500 0 0 1-1.500 1.500H4A1.500 1.500 0 0 1 2.500 13V3A1.500 1.500 0 0 1 4 1.500zM5 5v1.300h6V5zm0 3v1.300h6V8zm0 3v1.300h4V11z"/>',
-    star: '<path d="m8 1.200 2.100 4.300 4.700.700-3.400 3.300.800 4.700L8 12l-4.200 2.200.800-4.700L1.200 6.200l4.700-.700z"/>', filter: '<path d="M1.500 2h13L10 8.200v5L6 14.600V8.200z"/>',
-    dollar: '<path fill-rule="evenodd" d="M3 3h10a1.700 1.700 0 0 1 1.700 1.700v6.600A1.700 1.700 0 0 1 13 13H3a1.700 1.700 0 0 1-1.700-1.700V4.700A1.700 1.700 0 0 1 3 3zm5 2.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"/>', folder: '<path d="M1.500 3.800A1.300 1.300 0 0 1 2.800 2.500h3l1.600 1.800h5.800a1.300 1.300 0 0 1 1.300 1.300v6.600a1.300 1.300 0 0 1-1.300 1.300H2.800a1.300 1.300 0 0 1-1.300-1.300z"/>',
-    link: '<path d="m8 1.500 7 3.200-7 3.200-7-3.200zM3.300 7.300 8 9.400l4.700-2.100v3.600C11.300 12.300 9.700 13 8 13s-3.300-.700-4.700-2.100z"/>', send: '<path d="M14.700 1.300 1 6.500l5.200 2.300L11 5 7.200 9.800 9.500 15z"/>',
-    people: '<circle cx="5.800" cy="5" r="2.800"/><path d="M.800 13.500c0-6 10-6 10 0z"/><circle cx="11.500" cy="5.800" r="2.100"/><path d="M12 13.500h3.300c0-3.200-1.700-4.600-4-4.500.500 1.200.700 2.700.700 4.500z"/>', sun: '<path d="M6.900 1h2.200l.3 1.700 1.100.500 1.500-1 1.500 1.500-1 1.500.500 1.100 1.700.300v2.200l-1.700.3-.5 1.100 1 1.500-1.500 1.500-1.500-1-1.100.500-.3 1.700H6.900l-.3-1.700-1.100-.5-1.500 1-1.500-1.500 1-1.500-.5-1.100L1.300 9.100V6.900l1.700-.3.500-1.100-1-1.500L4 2.500l1.500 1 1.100-.5zM8 5.700a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600z" fill-rule="evenodd"/>',
-    plug: '<path d="M4.700 1h1.600v3h3.400V1h1.600v3H13v3.500a4.800 4.800 0 0 1-4.200 4.700V15H7.200v-2.800A4.800 4.800 0 0 1 3 7.500V4h1.700z"/>',
-  };
-  const solid = (n) => `<svg class="i solid" viewBox="0 0 16 16" aria-hidden="true">${SOLID[n]}</svg>`;
   const icon = (n) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
   const badge = (o) => (o.logo ? `<img class="badge" src="${esc(o.logo)}" alt="">` : `<span class="badge">${esc(o.name[0].toUpperCase())}</span>`);
 
@@ -157,20 +145,20 @@
     const [name, view] = offer ? [CLIENT_NAV.flatMap((g) => g[1]).find((x) => x[0] === sub)[1], () => clientPages[sub](offer)] : (Object.hasOwn(pages, r) && (r !== 'people' || me.owner) && pages[r]) || ['Home', homePage];
     const title = offer ? `${offer.name} · ${name}` : name;
     const onRail = (x) => (x ? 'class="on" aria-current="true"' : '');
-    const nav = (offer ? CLIENT_NAV : NAV).filter(([g]) => me.owner || g !== 'Admin').map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([h, l, i]) => `<a href="#/${offer ? `offers/${offer.id}/` : ''}${h}" ${l === name ? 'class="on" aria-current="page"' : ''}>${solid(i)}${l}</a>`).join('')}`).join('');
+    const nav = (offer ? CLIENT_NAV : NAV).filter(([g]) => me.owner || g !== 'Admin').map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([h, l, i]) => `<a href="#/${offer ? `offers/${offer.id}/` : ''}${h}" ${l === name ? 'class="on" aria-current="page"' : ''}>${icon(i)}${l}</a>`).join('')}`).join('');
     document.title = `${title} · ${P.brand}`;
     $('#app').innerHTML = `<div class="shell">
       <aside class="rail" aria-label="Clients">
         <a href="#/" ${onRail(!offer && r !== 'sales-boards')} aria-label="Home" title="Home">${icon('home')}</a><hr>
-        <div class="clients">${db.clients.map((o) => `<a href="#/offers/${o.id}/today" ${onRail(o === offer)} aria-label="${esc(o.name)}" title="${esc(o.name)}">${badge(o)}</a>`).join('')}
+        <div class="clients">${db.clients.map((o) => `<a href="#/offers/${o.id}/today" data-client="${o.id}" ${onRail(o === offer)} aria-label="${esc(o.name)}" title="${esc(o.name)}">${badge(o)}</a>`).join('')}
         ${me.owner ? `<button class="add" data-act="addclient" aria-label="Add a client" title="Add a client">${icon('plus')}</button>` : ''}</div>
         <a href="#/sales-boards" ${onRail(r === 'sales-boards')} aria-label="All sales boards" title="All sales boards">${icon('grid')}</a>
         <div class="gap"></div>
         <button data-act="theme" aria-label="Switch light or dark" title="Switch light or dark">${icon('sun')}</button>
+        <button data-act="password" aria-label="${esc(me.name)}: change your password" title="${esc(me.name)}: change your password"><span class="badge me">${esc(me.name[0] || '?')}</span></button>
       </aside>
-      <aside class="side">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22">${esc(P.brand)}</a>`}${offer ? `<button class="pill line create" data-act="call" data-offer="${offer.id}">${icon('plus')}Log a call</button>` : ''}<nav aria-label="Main">${nav}</nav>
-        <div class="foot2"><button data-act="password" title="Change your password"><span class="badge me">${esc(me.name[0] || '?')}</span><span>${esc(me.name)}</span></button><button class="quiet" data-act="signout">Sign out</button></div></aside>
-      <div class="panel"><main class="page"></main></div></div>`;
+      <aside class="side">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22">${esc(P.brand)}</a>`}<nav aria-label="Main">${nav}</nav></aside>
+      <div class="panel"><div class="top"><strong>${esc(title)}</strong><div class="tools">${offer ? `<button class="pill main" data-act="call" data-offer="${offer.id}">${icon('phone')}Log a call</button>` : ''}<button class="quiet" data-act="signout">Sign out</button></div></div><main class="page ${name === 'Home' ? 'home' : ''}"></main></div></div>`;
     view();
     $('.panel').scrollTop = scroll;
     if (focus) $$('[data-act],[data-change]', $('#app')).find((el) => sign(el) === focus)?.focus({ preventScroll: true });
@@ -257,8 +245,8 @@
       return `<tr><td><a class="who" href="#/offers/${o.id}/today">${badge(o)}${esc(o.name)}</a></td>${[usd(s.cash), usd(s.revenue), s.deals, pct(s.showRate), pct(s.closeRate)].map((x) => `<td class="num">${x}</td>`).join('')}</tr>`;
     };
     $('.page').innerHTML = `
-      <div class="row hello"><div><p class="mute">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}</h1></div>
-        <div class="card clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
+      <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
+        <div class="clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
       <div class="row sec first"><h2>This month</h2><span class="mute">Your offers · ${rangeText(first, t)}</span></div>
       <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Revenue', now.revenue, by(prev.revenue), true, delta(now.revenue, prev.revenue))}${rates(now)}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(now.cash)}</span> ${delta(now.cash, prev.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
@@ -493,6 +481,24 @@
   setInterval(() => { if (!document.hidden) sync(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   addEventListener('beforeunload', (e) => { if (waiting) e.preventDefault(); });
+  // Right-click a client in the left bar. Only the king admin can delete, so only they get this menu.
+  const closeMenu = () => $('.menu')?.remove();
+  document.addEventListener('contextmenu', (e) => {
+    closeMenu();
+    const link = e.target.closest('[data-client]'), o = link && me.owner && db.clients.find((x) => x.id === link.dataset.client);
+    if (!o) return;
+    e.preventDefault();
+    const box = link.getBoundingClientRect(), menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.innerHTML = `<p>${esc(o.name)}</p><a href="#/offers/${o.id}/today">Open</a><button data-act="delclient" data-offer="${o.id}">Delete client</button>`;
+    document.body.append(menu);
+    menu.style.left = Math.min(box.right + 6, innerWidth - menu.offsetWidth - 8) + 'px';
+    menu.style.top = Math.max(8, Math.min(box.top, innerHeight - menu.offsetHeight - 8)) + 'px';
+    $('a', menu).focus({ preventScroll: true });
+  });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu')) closeMenu(); });
+  document.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
   addEventListener('resize', () => $$('.chart').forEach((el) => el.redraw?.()));
   // Opened as a file there is no server to sign in to, so all this offers is the data the old version saved.

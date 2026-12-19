@@ -418,13 +418,17 @@ Read it all before you're considered onboarded.
   };
   ACT.nologo = (d) => { setClient(d.offer, { logo: '' }); render(); };
   ACT.delclient = (d) => {
-    const o = clientOf(d.offer);
-    if (!confirm(`Delete ${o.name} and all of their calls, payments, scorecards and settings? This can’t be undone.`)) return;
+    const o = clientOf(d.offer), n = db.calls.filter((c) => c.offer === o.id).length;
+    openDialog(`Delete ${o.name}?`, `<p class="mute wide">This deletes the client${n ? `, their ${n} ${n === 1 ? 'call' : 'calls'}` : ''} and all of their payments, leads, scorecards, assets and settings, for everyone. It can’t be undone.</p>`, () => removeClient(o), '', 'Delete client');
+    $('.main', dialog).classList.add('red');
+    $('.actions .line', dialog).focus(); // Enter cancels unless Delete is chosen
+  };
+  const removeClient = (o) => {
     const keep = (map, test) => Object.fromEntries(Object.entries(map).filter(([k]) => !test(k))), mine = (k) => k.startsWith(o.id + '|');
     put('calls', db.calls.filter((c) => c.offer !== o.id)); put('leads', db.leads.filter((l) => l.offer !== o.id));
     put('entries', keep(db.entries, mine)); put('funnel', keep(db.funnel, mine)); put('ended', keep(db.ended, (k) => k.split('|')[1] === o.id)); put('settings', keep(db.settings, (k) => k === o.id));
     put('clients', db.clients.filter((x) => x.id !== o.id));
-    location.hash = '#/';
+    if (location.hash.startsWith(`#/offers/${o.id}/`)) location.hash = '#/';
   };
 
   // ---------- integrations ----------
