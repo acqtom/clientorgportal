@@ -1,9 +1,9 @@
 // Every request comes through here: pages, sign-in, invites, and saving. Runs on Vercel (api/index.js) or on a computer (server.js).
-const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { ready, one, all, run, transaction } = require('./db.js');
 const { Stop, need } = require('./stop.js');
-const sendEmail = require('./email.js');
+const sendEmail = require('./email.js'), payments = require('./payments.js');
 
 const version = async () => (await one('SELECT v FROM meta')).v;
 
@@ -91,7 +91,7 @@ async function change(u, { set = [], del = [] }) {
     if (gone.length) await q.run('DELETE FROM items WHERE (kind, id) IN (SELECT * FROM unnest($1::text[], $2::text[]))', gone.map((k) => k[0]), gone.map((k) => k[1]));
     const closed = gone.filter(([kind]) => kind === 'clients').map(([, id]) => id);
     if (closed.length) {
-      await q.run('DELETE FROM items WHERE offer=ANY($1::text[])', closed);
+      await q.run('DELETE FROM items WHERE offer=ANY($1::text[])', closed); await q.run('DELETE FROM connections WHERE offer=ANY($1::text[])', closed);
       for (const p of await q.all('SELECT id, offers FROM users')) await q.run('UPDATE users SET offers=$1 WHERE id=$2', JSON.stringify(JSON.parse(p.offers).filter((o) => !closed.includes(o))), p.id);
     }
     return { version: v };
@@ -125,12 +125,13 @@ const open = { // no sign-in needed
 };
 const signedIn = {
   async data(b, req, res, u) {
-    const v = await version();
-    if (b.version === v) return { version: v };
+    const v = await version(), links = await payments.links(u);
+    if (b.version === v) return { version: v, links };
     const items = (await all('SELECT kind, id, value FROM items WHERE $1::boolean OR offer=ANY($2::text[]) ORDER BY seq', u.owner, u.offers)).map((r) => [r.kind, r.id, JSON.parse(r.value)]);
-    return { version: v, user: { name: u.name, email: u.email, owner: u.owner }, items };
+    return { version: v, user: { name: u.name, email: u.email, owner: u.owner }, links, items };
   },
   save(b, req, res, u) { return change(u, b); },
+  sync(b, req, res, u) { return payments.sync(u, b); },
   async password(b, req, res, u) {
     await countTry('pw|' + u.id);
     need(await checkPassword(String(b.current || '').slice(0, 200), u.password), 'Your current password isn’t right.', 403);
@@ -143,6 +144,8 @@ const signedIn = {
 const clientIds = async (v) => { need(Array.isArray(v) && v.every((x) => typeof x === 'string'), 'Bad request.'); return JSON.stringify((await all("SELECT id FROM items WHERE kind='clients' AND id=ANY($1::text[])", v)).map((x) => x.id)); };
 const member = async (id) => { const u = await one('SELECT * FROM users WHERE id=$1', text(id, 100)); need(u, 'That person was already removed.', 404); need(u.role !== 'owner', 'The king admin can’t be changed here.'); return u; };
 const ownerOnly = {
+  connect: (b) => payments.connect(b), disconnect: (b) => payments.disconnect(b),
+  async setup() { return payments.isSetUp() ? { ready: true } : { ready: false, value: crypto.randomBytes(32).toString('base64url') }; },
   async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined FROM users ORDER BY role='owner' DESC, name")).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
   async invite(b, req) {
     const u = { id: crypto.randomUUID(), name: text(b.name, 60), email: text(b.email, 200).toLowerCase() }, offers = await clientIds(b.offers);
@@ -181,7 +184,11 @@ const read = (req, max) => new Promise((done, fail) => {
 });
 
 async function handler(req, res) {
-  const reply = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+  const reply = (status, body) => {
+    let out = Buffer.from(JSON.stringify(body)); const small = out.length > 1e5 && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); // Vercel limits one answer to 4.5 MB
+    if (small) out = zlib.gzipSync(out);
+    res.writeHead(status, { 'Content-Type': 'application/json', ...(small ? { 'Content-Encoding': 'gzip' } : {}) }); res.end(out);
+  };
   res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Cache-Control', 'no-store');
   try {

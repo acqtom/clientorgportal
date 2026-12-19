@@ -86,10 +86,47 @@
     };
   }
 
+  const gross = (c) => c.payments.reduce((n, p) => n + (p.kind === 'refund' ? 0 : p.amount), 0);
+
+  // For a client with a payment processor connected: the processor's payments replace cash typed by hand.
+  // A person is one unit however many times they pay, dated on their first payment. Their first payment carries
+  // worth (everything they have paid) and value (the deal value on their closed call, if that is more).
+  // links: who paid -> the id of the call they belong to, or 'none', for people who paid with a different email.
+  const phoneKey = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 7 ? 'tel:' + d.slice(-10) : ''; };
+  const payer = (p) => String(p.email || '').trim().toLowerCase() || phoneKey(p.phone) || (p.who ? `${p.source}:${p.who}` : p.id);
+  function live(calls, payments, links = {}) {
+    const byId = new Map(calls.map((c) => [c.id, c])), byKey = new Map(), people = new Map(), refunds = new Map(), extra = new Map(), other = {};
+    const order = (a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
+    for (const c of [...calls].sort(order)) for (const k of [String(c.email || '').trim().toLowerCase(), phoneKey(c.phone)]) if (k) byKey.set(k, [...(byKey.get(k) || []), c]);
+    for (const p of payments) {
+      if (p.currency) { if (p.amount) other[p.currency] = (other[p.currency] || 0) + 1; continue; }
+      if (p.refund) { refunds.set(p.of, [...(refunds.get(p.of) || []), p]); continue; }
+      const key = payer(p), picked = byId.get(links[key]), own = links[key] === 'none' ? null : picked ? [picked] : byKey.get(key) || byKey.get(phoneKey(p.phone));
+      const person = own ? String(own[0].email || '').trim().toLowerCase() || phoneKey(own[0].phone) || 'call:' + own[0].id : key;
+      const x = people.get(person) || { key, own, paid: [] };
+      x.own ||= own; x.paid.push(p); people.set(person, x);
+    }
+    const unmatched = [], loose = [];
+    for (const x of people.values()) {
+      x.paid.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+      const first = x.paid[0], total = x.paid.reduce((n, p) => n + p.amount, 0);
+      const took = (x.own || []).filter((c) => !['Cancelled', 'Rescheduled'].includes(c.outcome)), won = took.filter((c) => c.outcome === 'Closed'), from = won.length ? won : took.length ? took : x.own || [];
+      const call = from.filter((c) => c.date <= first.date).at(-1) || from[0];
+      const list = x.paid.map((p, i) => ({ date: p.date, amount: p.amount, source: p.source, kind: i ? 'remainder' : call?.plan === 'deposit' ? 'deposit' : 'new', ...(i ? {} : { worth: total, value: Math.max(total, won.reduce((n, c) => n + c.revenue, 0)) }) }));
+      for (const p of x.paid) for (const r of refunds.get(p.id) || []) list.push({ date: r.date, amount: r.refund, source: r.source, kind: 'refund' });
+      if (call) extra.set(call.id, [...(extra.get(call.id) || []), ...list]); else loose.push(...list);
+      if (!call && links[x.key] !== 'none') unmatched.push({ key: x.key, name: first.name, email: first.email, total, date: x.paid.at(-1).date });
+    }
+    const out = calls.map((c) => ({ ...c, live: true, payments: extra.get(c.id) || [] }));
+    // Money with no booking still counts for the client. This record has no id and never shows as a call.
+    if (loose.length) out.push({ id: null, offer: calls[0]?.offer, live: true, prospect: '', email: '', phone: '', date: '', time: '', bookedOn: '', type: 'first', closer: '', setter: '', funnel: '', outcome: null, pitched: false, plan: '', revenue: 0, payments: loose });
+    return { calls: out, unmatched: unmatched.sort((a, b) => b.date.localeCompare(a.date)), other };
+  }
+
   // Calls count on the day they happen, bookings on the day they were booked, and cash on the day it was paid.
   // "Done" means the call is logged and was not cancelled or moved, so upcoming calls never drag a show rate down.
   function stats(calls, from, to) {
-    const t = { cash: 0, newCash: 0, deposits: 0, remainder: 0, refunds: 0, refundCount: 0, revenue: 0, deals: 0, booked: 0, firstBooked: 0, secondBooked: 0, scheduled: 0, shown: 0, first: 0, firstDone: 0, firstShown: 0, second: 0, secondDone: 0, secondShown: 0, pitched: 0, closedFirst: 0, closedSecond: 0, depositDeals: 0, fullDeals: 0, planDeals: 0, noShow: 0, cancelled: 0, rescheduled: 0, dq: 0 };
+    const t = { cash: 0, newCash: 0, deposits: 0, remainder: 0, refunds: 0, refundCount: 0, revenue: 0, deals: 0, worth: 0, closes: 0, booked: 0, firstBooked: 0, secondBooked: 0, scheduled: 0, shown: 0, first: 0, firstDone: 0, firstShown: 0, second: 0, secondDone: 0, secondShown: 0, pitched: 0, closedFirst: 0, closedSecond: 0, depositDeals: 0, fullDeals: 0, planDeals: 0, noShow: 0, cancelled: 0, rescheduled: 0, dq: 0 };
     const closers = new Set(), inside = (d) => d >= from && d <= to;
     t.outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, 0]));
     for (const c of calls) {
@@ -97,6 +134,7 @@
         if (!inside(p.date)) continue;
         if (p.kind === 'refund') { t.refunds += p.amount; t.refundCount++; continue; }
         t.cash += p.amount;
+        if (p.worth != null) { t.deals++; t.worth += p.worth; t.revenue += p.value; }
         t[{ new: 'newCash', deposit: 'deposits', remainder: 'remainder' }[p.kind]] += p.amount;
       }
       const nth = c.type === 'first' ? 'first' : 'second';
@@ -115,14 +153,15 @@
       if (c.outcome === 'Disqualified') t.dq++;
       if (c.outcome === '2nd Call' && nth === 'first') t.secondBooked++;
       if (c.outcome === 'Closed') {
-        t.deals++; t.revenue += c.revenue;
+        t.closes++;
+        if (!c.live) { t.deals++; t.worth += gross(c); t.revenue += c.revenue; }
         t[nth === 'first' ? 'closedFirst' : 'closedSecond']++;
         t[{ deposit: 'depositDeals', plan: 'planDeals' }[c.plan] || 'fullDeals']++;
       }
     }
     t.closers = closers.size;
     t.showRate = div(t.firstShown, t.firstDone);
-    t.closeRate = div(t.deals, t.pitched);
+    t.closeRate = div(t.closes, t.pitched);
     return t;
   }
 
@@ -136,14 +175,14 @@
     }
     const add = (date, key, n) => { const b = out.find((x) => date >= x.start && date <= x.end); if (b) b[key] += n; };
     for (const c of calls) {
-      if (c.outcome === 'Closed') add(c.date, 'revenue', c.revenue);
-      for (const p of c.payments) if (p.kind !== 'refund') add(p.date, 'cash', p.amount);
+      if (c.outcome === 'Closed' && !c.live) add(c.date, 'revenue', c.revenue);
+      for (const p of c.payments) if (p.kind !== 'refund') { add(p.date, 'cash', p.amount); if (p.worth != null) add(p.date, 'revenue', p.value); }
     }
     return out;
   }
   const monday = (s) => addDays(s, -((parse(s).getUTCDay() + 6) % 7));
   const paid = (c) => c.payments.reduce((n, p) => n + (p.kind === 'refund' ? -p.amount : p.amount), 0);
 
-  const api = { EXAMPLES, LINKS, funnel, solve, people, addDays, addMonths, daysInMonth, span, monday, OUTCOMES, SHOWED, normalise, stats, buckets, paid };
+  const api = { EXAMPLES, LINKS, funnel, solve, people, addDays, addMonths, daysInMonth, span, monday, OUTCOMES, SHOWED, normalise, stats, buckets, paid, live };
   if (typeof module !== 'undefined') module.exports = api; else root.Calc = api;
 })(globalThis);

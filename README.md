@@ -12,7 +12,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 
 ## Files
 
-- `portal.js`: sign-in, invites, and who can see and change what. `db.js`: Postgres. `email.js`: invite emails. `api/index.js` runs it on Vercel, `server.js` on a computer.
+- `portal.js`: sign-in, invites, and who can see and change what. `db.js`: Postgres. `email.js`: invite emails. `payments.js`: reads payments from Stripe, Whop and Commas. `api/index.js` runs it on Vercel, `server.js` on a computer.
 - `web/`: the pages, only sent to people who are signed in (except the sign-in page). `public/` is open to everyone, so keep it to `robots.txt`.
 - In `web/`: `login.html` and `login.js` are the sign-in page, `people.js` the People page.
 - `calc.js`: projections, dates and sales stats. `metrics.js`: scorecard and funnel definitions, scoring, payment link prices. Neither touches the page.
@@ -25,6 +25,10 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 - Calls count on the day they happen, bookings on the day they were booked, cash on the day it was paid.
 - Show rates use logged calls only, and leave out cancelled and rescheduled ones.
 - Cash collected does not subtract refunds, except in Client Tracker.
+- Once a client has a payment service connected, its payments are that client's cash, units and revenue. Cash typed by hand is kept but not counted.
+- A unit is a person's first payment to that client. Anything they pay later is extra cash. AOV is everything the new customers in the period have paid so far, divided by how many there are.
+- People are matched to calls by email, then phone. Anyone left over is listed on Integrations to match by hand.
+- Close rates count calls logged as Closed, not payments.
 
 ## Who can do what
 
@@ -38,6 +42,7 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - `POSTGRES_URL` (or `DATABASE_URL`): added by Vercel when a Neon database is connected under Storage. Any Postgres works, including Supabase.
 - `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD`: the king admin, for the first visit only.
 - `RESEND_API_KEY` and `MAIL_FROM` (for example `paidcoaching.com <portal@paidcoaching.com>`): invite emails through Resend. The domain has to be verified there. Without them, the People page shows the link to send yourself.
+- `CONNECTIONS_KEY`: at least 32 random characters. Encrypts each client's API keys. The portal suggests a value the first time you press Connect. If it changes, every key has to be connected again.
 - `PORTAL_URL`: `https://org.paidcoaching.com`, so emailed links always use that address.
 
 ## Limits
@@ -46,4 +51,6 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - If two people edit the same record at the same moment, the last save wins.
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
-- No integrations are connected.
+- Payments are read while someone has the portal open, every ten minutes, not in the background.
+- Only US dollar payments are counted. Others are listed on Integrations. Lost disputes are not subtracted.
+- Stripe, Whop and Commas are the only services built so far.

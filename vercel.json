@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "outputDirectory": "public",
-  "functions": { "api/index.js": { "includeFiles": "web/**" } },
+  "functions": { "api/index.js": { "includeFiles": "web/**", "maxDuration": 60 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
 }

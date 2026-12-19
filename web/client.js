@@ -1,7 +1,7 @@
 // Every page inside a client except Scorecards and Funnel metrics, which are in funnel.js.
 (function () {
   const A = window.App, C = window.Calc, M = window.Metrics;
-  const { $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS } = A;
+  const { $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, sales, ready, bring, sync, dayKey, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS } = A;
   const page = (html) => { $('.page').innerHTML = html; };
   const clientOf = (id) => db.clients.find((o) => o.id === id);
   const names = (o, role) => o.team.filter((p) => p.role === role).map((p) => p.name);
@@ -63,7 +63,7 @@
   function callForm(offerId, id, preset = {}) {
     const o = clientOf(offerId), old = db.calls.find((x) => x.id === id), adding = preset.adding;
     const c = old || { date: preset.date || today(), time: '', type: 'first', closer: names(o, 'closer')[0] || '', setter: names(o, 'setter')[0] || '', funnel: 'VSL', prospect: '', email: '', phone: '', outcome: null, plan: 'full', revenue: 0, payments: [] };
-    const atCall = c.payments.find((p) => p.atCall);
+    const atCall = c.payments.find((p) => p.atCall), auto = ready(offerId);
     const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">Nobody</option>${options(list, c[role])}`; };
     const pick = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
     openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `
@@ -75,11 +75,11 @@
       ${adding ? '' : `<label class="wide">Outcome<select name="outcome" data-change="outcome"><option value="">Not happened yet</option>${options(C.OUTCOMES, c.outcome)}</select></label>
       <div class="checks wide" data-when="No Close,Disqualified,2nd Call"><label><input type="checkbox" name="pitched" ${c.pitched ? 'checked' : ''}>Offer made</label></div>
       <label data-when="Closed">Deal value ($)<input name="revenue" inputmode="decimal" value="${c.revenue || ''}"></label>
-      <label data-when="Closed">Cash collected on the call ($)<input name="cash" inputmode="decimal" value="${atCall?.amount || ''}"></label>
+      ${auto.length ? `<p class="mute" data-when="Closed">Cash comes in from ${auto.map((s) => PAY[s].name).join(' and ')} by itself.</p>` : `<label data-when="Closed">Cash collected on the call ($)<input name="cash" inputmode="decimal" value="${atCall?.amount || ''}"></label>`}
       <label class="wide" data-when="Closed">How they paid<select name="plan">${pick([['full', 'Paid in full'], ['plan', 'Payment plan'], ['deposit', 'Deposit']], c.plan)}</select></label>
       ${c.nextId ? '' : '<label data-when="Rescheduled,2nd Call">New date<input type="date" name="nextDate"></label><label data-when="Rescheduled,2nd Call">New time<input type="time" name="nextTime"></label>'}`}`, (f) => {
       const get = (k) => (f.get(k) || '').trim(), outcome = get('outcome') || null, closed = outcome === 'Closed', nextDate = get('nextDate');
-      const revenue = closed ? amount(get('revenue')) : 0, cash = closed ? amount(get('cash')) : 0;
+      const revenue = closed ? amount(get('revenue')) : 0, cash = closed ? (auto.length ? atCall?.amount || 0 : amount(get('cash'))) : 0;
       if (!get('prospect')) return 'Add the prospect’s name.';
       if (!get('date')) return 'Pick a date.';
       if (get('date') > today() && outcome && !['Cancelled', 'Rescheduled'].includes(outcome)) return 'That date is in the future, so it can only be cancelled or rescheduled.';
@@ -191,10 +191,10 @@
     };
     const b = C.buckets(list, r.from, r.to, C.span(r.from, r.to) > 120 ? 'Monthly' : C.span(r.from, r.to) > 45 ? 'Weekly' : 'Daily');
     page(`<h1 class="title">Dashboard</h1><div class="tools bar">${rangeTools()}${filterSelect('funnel', 'Funnel', ['VSL', 'Webinar'])}${filterSelect('outcome', 'Call Outcome', C.OUTCOMES)}${filterSelect('closer', 'Closer', people(o, 'closer'))}${filterSelect('setter', 'Setter', people(o, 'setter'))}<button class="quiet" data-act="resetfilter">Reset</button></div>
-      <section class="card four">${big('Total Cash Collected', usdShort(s.cash), 'Sum of payments this period')}${big('AOV', per(s.revenue, s.deals), 'Average deal size')}${big('Close Rate on Pitched', rate(s.deals, s.pitched), 'Closed ÷ offers made')}${big('Show Rate', pct(s.showRate), 'First calls shown ÷ first calls logged')}</section>
+      <section class="card four">${big('Total Cash Collected', usdShort(s.cash), 'Sum of payments this period')}${big('AOV', per(s.worth, s.deals), 'Average paid per new customer')}${big('Close Rate on Pitched', rate(s.closes, s.pitched), 'Closed ÷ offers made')}${big('Show Rate', pct(s.showRate), 'First calls shown ÷ first calls logged')}</section>
       <div class="three">${rows('Cash', [['New Cash Collected (from closes)', 'Cash from newly closed deals', usdShort(s.newCash)], ['Remainder Cash Collected', 'Remaining balance payments', usdShort(s.remainder)], ['Cash Collected from Deposits', 'Deposit payments collected', usdShort(s.deposits)], ['Cash per Live Call', 'Cash ÷ calls attended', per(s.cash, s.shown)], ['Cash per Booking', 'Cash ÷ calls booked', per(s.cash, s.booked)], ['Refunds', 'Money sent back, not taken off cash above', usdShort(s.refunds)], ['Total Revenue', 'Total contract value', usdShort(s.revenue)]])}
         ${rows('Rates', [['One-Call Close Rate', 'Closed on call 1 ÷ first calls shown', rate(s.closedFirst, s.firstShown)], ['Two-Call Close Rate', 'Closed on call 2 ÷ 2nd calls shown', rate(s.closedSecond, s.secondShown)], ['Offer Rate', 'Offers made ÷ calls shown', rate(s.pitched, s.shown)], ['2nd Call Booking Rate', '2nd calls booked ÷ first calls shown', rate(s.secondBooked, s.firstShown)], ['2nd Call Show Rate', '2nd calls shown ÷ 2nd calls logged', rate(s.secondShown, s.secondDone)], ['DQ Rate (per live call)', 'Disqualified ÷ live calls', rate(s.dq, s.shown)]])}
-        ${rows('Calls and deals', [['Offers Made', 'Calls the price went in front of', s.pitched], ['Deals', 'Closed-won deals', s.deals], ['Calls Booked', 'Booked in this period', s.booked], ['Calls Showed', 'Calls that were live', s.shown], ['Calls Cancelled', 'Booked calls that were cancelled', s.cancelled], ['Calls Rescheduled', 'Booked calls that were moved', s.rescheduled], ['Calls No-Showed', 'Booked but didn’t show', s.noShow], ['Disqualified Calls', 'Disqualified on the call', s.dq]])}</div>
+        ${rows('Calls and deals', [['Offers Made', 'Calls the price went in front of', s.pitched], ['Deals', 'New customers', s.deals], ['Calls Booked', 'Booked in this period', s.booked], ['Calls Showed', 'Calls that were live', s.shown], ['Calls Cancelled', 'Booked calls that were cancelled', s.cancelled], ['Calls Rescheduled', 'Booked calls that were moved', s.rescheduled], ['Calls No-Showed', 'Booked but didn’t show', s.noShow], ['Disqualified Calls', 'Disqualified on the call', s.dq]])}</div>
       <h2 class="part">Team performance</h2><div class="halves">
         ${box('Call outcomes', 'Booked calls by result', outcomes(C.stats(list.filter((c) => !outcomeSetter || c.setter === outcomeSetter), r.from, r.to)), `<select class="pill chip" data-change="osetter" aria-label="Setter for call outcomes"><option value="">All Setters</option>${options(people(o, 'setter'), outcomeSetter)}</select>`)}
         ${box('Cash collected over time', 'Payment totals for the selected period', s.cash ? '<div class="chart" data-label="Cash collected over the selected period"></div>' : '<p class="nodata">No data</p>')}
@@ -367,6 +367,11 @@ Read it all before you're considered onboarded.
   const KINDS = { new: 'New cash', deposit: 'Deposit', remainder: 'Remaining balance', refund: 'Refund' };
   ACT.manage = (d) => {
     const c = db.calls.find((x) => x.id === d.id);
+    if (ready(c.offer).length) {
+      const paid = [...callsFor(c.offer).find((x) => x.id === c.id).payments].sort((a, b) => a.date.localeCompare(b.date));
+      return openDialog(c.prospect, `<div class="wide">${paid.map((p) => `<div class="kv"><span>${day(p.date)} · ${p.kind === 'refund' ? 'Refund' : PAY[p.source].name}</span><b class="num">${p.kind === 'refund' ? '−' : ''}${usd(p.amount)}</b></div>`).join('') || '<p class="mute">No payment matches this person yet. If they paid with a different email, the king admin can match it on Integrations.</p>'}</div>
+        <label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label>`, (f) => { if (!saveCall({ ...c, ends: f.get('ends') })) return 'Not saved.'; });
+    }
     openDialog(c.prospect, `<div class="wide">${c.payments.map((p, i) => `<div class="kv"><span>${day(p.date)} · ${KINDS[p.kind]}</span><span><b class="num">${p.kind === 'refund' ? '−' : ''}${usd(p.amount)}</b> ${p.atCall ? '' : `<button type="button" class="quiet" data-act="delpay" data-id="${esc(c.id)}" data-i="${i}">Remove</button>`}</span></div>`).join('') || '<p class="mute">No payments yet.</p>'}</div>
       <label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label>
       <label>Add a payment ($)<input name="amount" inputmode="decimal"></label><label>Paid on<input type="date" name="date" value="${today()}" max="${today()}"></label>
@@ -432,12 +437,50 @@ Read it all before you're considered onboarded.
   };
 
   // ---------- integrations ----------
+  const PAY = {
+    stripe: { name: 'Stripe', how: 'In the client’s Stripe, go to Developers, API keys, Create restricted key. Set “Charges and Refunds” to Read and leave the rest on None. It starts with rk_live_.' },
+    whop: { name: 'Whop', how: 'In the client’s Whop dashboard, go to Developer, Account API Keys, Create. Allow payment:basic:read and member:email:read. Without the email one, payments can’t be matched to bookings.' },
+    commas: { name: 'Commas', how: 'In the client’s Commas dashboard, go to Account, API Keys, and create a key. It only needs the checkout-sessions scope.' },
+  };
   const SERVICES = [
     ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['GoHighLevel', 'Brings in leads, booked calls and pipeline stages', 'Add leads and calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page'], ['Discord', 'Posts handoffs to your Discord channel', 'Copy handoffs from the Handoffs page']]],
     ['Funnel', [['Meta Ads', 'Brings in spend, CPM, CTR and clicks', 'Type them into Funnel metrics'], ['Typeform', 'Counts applications started and submitted', 'Type them into Funnel metrics'], ['VTurb', 'Tracks plays and how far people watch', 'Type them into Funnel metrics'], ['Trakyo', 'Shows which ad each lead came from', 'Not tracked yet']]],
   ];
-  clientPages.integrations = () => page(`<h1 class="title">Integrations</h1><p class="mute gapt">Nothing is connected yet, so for now each number is added by hand.</p>
-    ${SERVICES.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map(([n, what, now]) => `<div class="service"><b><i class="dot grey"></i>${n}</b><span>${what}</span><span class="mute">For now: ${now[0].toLowerCase() + now.slice(1)}</span><span class="tag grey">Not connected</span></div>`).join('')}</section>`).join('')}`);
+  const payService = (o, [k, s]) => {
+    const l = A.links().find((x) => x.offer === o.id && x.service === k), n = db.payments.filter((p) => p.offer === o.id && p.source === k && p.amount).length;
+    const says = !l ? 'Brings in payments and refunds' : l.error ? `<span class="neg">${esc(l.error)}</span>` : l.ready ? `${num(n)} ${n === 1 ? 'payment' : 'payments'} in. Checked every 10 minutes while the portal is open` : `Bringing in past payments: ${num(n)} so far`;
+    const attrs = `data-offer="${o.id}" data-k="${k}"`;
+    return `<div class="service pay"><b><i class="dot ${!l ? 'grey' : l.error ? 'red' : l.ready ? 'green' : 'amber'}"></i>${s.name}</b><span>${says}</span><span class="mute">${l ? `Key ending ${esc(l.hint)}` : 'For now: add payments by hand'}</span><span class="tools">${l ? `<button class="quiet" data-act="paynow" ${attrs}>Update now</button><button class="quiet" data-act="paykey" ${attrs}>Replace key</button><button class="quiet" data-act="payoff" ${attrs}>Disconnect</button>` : `<button class="pill main" data-act="paykey" ${attrs}>Connect</button>`}</span></div>`;
+  };
+  // People who paid but have no call under the same email or phone.
+  function matchList(o) {
+    const { unmatched, other } = sales(o.id), left = Object.entries(other);
+    const calls = db.calls.filter((c) => c.offer === o.id && !['Cancelled', 'Rescheduled'].includes(c.outcome)).sort((a, b) => byTime(b, a)).slice(0, 300);
+    return `${left.length ? `<p class="mute gapt">Not counted, because totals are in US dollars: ${left.map(([c, n]) => `${n} in ${esc(c)}`).join(', ')}.</p>` : ''}${unmatched.length ? `<section class="card pad gapt"><h2 class="blue">Payments without a booking</h2><p class="mute">These already count in the client’s totals. Matching one to a call also credits the closer and setter.</p>
+      ${unmatched.slice(0, 20).map((p) => `<div class="service match"><b>${esc(p.name || p.email || 'No name')}</b><span>${esc(p.email || 'No email')}</span><span class="num">${usd(p.total)} · last paid ${day(p.date)}</span><select class="pill chip" data-change="payer" data-offer="${o.id}" data-k="${esc(p.key)}" aria-label="Match ${esc(p.name || p.email || 'this payment')} to a call"><option value="">Match to a call</option><option value="none">Didn’t come from a call</option>${calls.map((c) => `<option value="${esc(c.id)}">${esc(c.prospect)} · ${day(c.date)}</option>`).join('')}</select></div>`).join('')}${unmatched.length > 20 ? `<p class="mute gapt">And ${unmatched.length - 20} more.</p>` : ''}</section>` : ''}`;
+  }
+  CHANGE.payer = (v, d) => { if (v) { setCfg(d.offer, { payers: { ...cfg(d.offer).payers, [d.k]: v } }); render(); } };
+  const bringIn = async (d, now) => { try { const r = await bring(d.offer, d.k, now); if (r.error) alert(r.error); } catch (e) { alert(e.message); } await sync(true); };
+  ACT.paynow = async (d, el) => { el.disabled = true; el.textContent = 'Updating…'; await bringIn(d, true); };
+  ACT.payoff = (d) => openDialog(`Disconnect ${PAY[d.k].name}?`, `<p class="mute wide">This deletes the saved key and removes ${PAY[d.k].name}’s payments from ${esc(clientOf(d.offer).name)}’s numbers. Nothing changes in ${PAY[d.k].name} itself. You can connect it again later.</p>`, async () => {
+    try { await A.api('disconnect', { offer: d.offer, service: d.k }); } catch (e) { return e.message; } sync(true);
+  }, '', 'Disconnect');
+  ACT.paykey = async (d) => {
+    let setup; try { setup = await A.api('setup', {}); } catch (e) { return alert(e.message); }
+    const s = PAY[d.k];
+    if (!setup.ready) {
+      return openDialog('One setup step first', `<p class="mute wide">Keys are encrypted with a secret that only Vercel holds. Add it once and it covers every client and service.</p>
+        <ol class="wide steps"><li>In Vercel, open this project, then Settings, Environment Variables.</li><li>Add the name and value below and save.</li><li>Redeploy, then come back here and connect ${s.name}.</li></ol>
+        <label class="wide">Name<input readonly value="CONNECTIONS_KEY"></label><label class="wide">Value<input readonly name="value" value="${esc(setup.value)}"></label><p class="mute wide">Don’t change it later, or every key has to be connected again.</p>`, () => {}, '', 'Done');
+    }
+    openDialog(`Connect ${s.name}`, `<p class="mute wide">${s.how}</p><label class="wide">${s.name} API key<input name="key" type="password" autocomplete="off" spellcheck="false" autofocus></label><p class="mute wide">The key is tested, then encrypted. After that nobody can read it back, including you.</p>`, async (f) => {
+      try { await A.api('connect', { offer: d.offer, service: d.k, key: f.get('key') }); } catch (e) { return e.message; }
+      sync(true).then(() => bringIn(d));
+    }, '', 'Connect');
+  };
+  clientPages.integrations = (o) => page(`<h1 class="title">Integrations</h1><p class="mute gapt">${ready(o.id).length ? 'Cash, units and AOV come from the payment services connected here. Cash typed in by hand is left out, so nothing counts twice.' : 'No payment service is connected yet, so cash is added by hand.'}</p>
+    <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.entries(PAY).map((x) => payService(o, x)).join('')}</section>${matchList(o)}
+    ${SERVICES.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map(([n, what, now]) => `<div class="service"><b><i class="dot grey"></i>${n}</b><span>${what}</span><span class="mute">For now: ${now[0].toLowerCase() + now.slice(1)}</span><span class="tag grey">Coming soon</span></div>`).join('')}</section>`).join('')}`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
 })();

@@ -19,8 +19,9 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS items(seq BIGSERIAL, kind TEXT, id TEXT, offer TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, id))',
   'CREATE TABLE IF NOT EXISTS meta(one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), v INTEGER NOT NULL)',
   'INSERT INTO meta(v) VALUES(1) ON CONFLICT DO NOTHING',
+  "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, offer TEXT NOT NULL, service TEXT NOT NULL, key TEXT NOT NULL, hint TEXT NOT NULL, state TEXT NOT NULL, ready BOOLEAN NOT NULL DEFAULT FALSE, error TEXT NOT NULL DEFAULT '', synced BIGINT NOT NULL DEFAULT 0, busy BIGINT NOT NULL DEFAULT 0, UNIQUE(offer, service))",
   // Supabase also offers tables through a public web API. With this on and no policies, that API sees nothing. The portal owns the tables, so it still can.
-  ...['users', 'invites', 'sessions', 'tries', 'items', 'meta'].map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
+  ...['users', 'invites', 'sessions', 'tries', 'items', 'meta', 'connections'].map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
 ];
 const helpers = (query) => ({
   one: async (sql, ...a) => (await query(sql, a)).rows[0],

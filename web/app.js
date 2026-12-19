@@ -47,7 +47,7 @@
 
   // ---------- state ----------
   // Everything the client pages share lives on the server. put() updates the screen at once and sends only what changed.
-  const EMPTY = { clients: [], calls: [], leads: [], ended: {}, entries: {}, funnel: {}, settings: {} };
+  const EMPTY = { clients: [], calls: [], leads: [], payments: [], ended: {}, entries: {}, funnel: {}, settings: {} };
   const db = structuredClone(EMPTY);
   let version = 0, queue = Promise.resolve(), waiting = 0, failed = false, failures = 0, stale = false;
   async function api(name, body) {
@@ -84,6 +84,8 @@
     if (waiting) return;
     let r; try { r = await api('data', { version }); } catch { return force === 'first' ? Promise.reject() : undefined; }
     if (waiting) return;
+    if (JSON.stringify(r.links) !== JSON.stringify(links)) { links = r.links; stale = true; }
+    freshen();
     if (r.items) {
       Object.assign(db, structuredClone(EMPTY)); version = r.version; me = r.user; stale = true;
       for (const [k, id, v] of r.items) {
@@ -93,6 +95,14 @@
     }
     const typing = dialog.open || App.editing || document.activeElement?.matches('input:not([type=checkbox]),textarea,select');
     if (stale && (force || !typing)) { stale = false; render(); }
+  }
+  // Payment processors are read again every ten minutes while anyone has the portal open.
+  let links = [], reading = false;
+  const bring = async (offer, service, now) => { let r; do { r = await api('sync', { offer, service, now }); now = false; } while (r.more); return r; };
+  async function freshen() {
+    if (reading || document.hidden) return;
+    reading = true;
+    try { for (const l of links.filter((x) => x.due)) if ((await api('sync', { offer: l.offer, service: l.service })).more) setTimeout(sync, 500); } catch { /* the next check tries again */ } finally { reading = false; }
   }
   let me = { name: '', email: '', owner: false };
   const newId = () => crypto.getRandomValues(new Uint32Array(2)).join('-');
@@ -108,12 +118,24 @@
     'Last 3 months': (t) => [C.addDays(C.addMonths(t, -3), 1), t],
     'Last 12 months': (t) => [C.addDays(C.addMonths(t, -12), 1), t],
     'Year to date': (t) => [t.slice(0, 5) + '01-01', t],
-    'All time': (t) => [db.calls.reduce((a, c) => [a, c.date, c.bookedOn, ...c.payments.map((p) => p.date)].sort()[0], t), t],
+    'All time': (t) => [callsFor().reduce((a, c) => [a, c.date, c.bookedOn, ...c.payments.map((p) => p.date)].filter(Boolean).sort()[0], t), t],
   };
   const setPreset = (p) => { const [from, to] = PRESETS[p](today()); range = { preset: p, from, to }; };
   setPreset('Last 3 months');
 
-  const callsFor = (id) => db.calls.filter((c) => (id ? c.offer === id : db.clients.some((o) => o.id === c.offer)));
+  // A client's calls with their cash. Once a processor is connected and has been read, its payments are the cash.
+  let sums = { from: [], at: new Map() };
+  const ready = (id) => links.filter((l) => l.offer === id && l.ready).map((l) => l.service);
+  function sales(id) {
+    const from = [db.calls, db.payments, db.settings, links];
+    if (from.some((x, i) => x !== sums.from[i])) sums = { from, at: new Map() };
+    if (!sums.at.has(id)) {
+      const calls = db.calls.filter((c) => c.offer === id), on = ready(id);
+      sums.at.set(id, on.length ? C.live(calls, db.payments.filter((p) => p.offer === id && on.includes(p.source)), db.settings[id]?.payers) : { calls, unmatched: [], other: {} });
+    }
+    return sums.at.get(id);
+  }
+  const callsFor = (id) => (id ? sales(id).calls : db.clients.flatMap((o) => sales(o.id).calls));
   const dayKey = (offer, who) => `${today()}|${offer}|${who}`;
 
   // ---------- shell ----------
@@ -238,7 +260,7 @@
     const days = C.daysInMonth(t);
     const running = (from, n) => { const to = C.addDays(from, n - 1); let sum = 0; return C.buckets(every, from, to, 'Daily').map((b) => (sum += b.cash)); };
     const cur = running(first, +t.slice(8)), old = running(lastFirst, C.daysInMonth(lastFirst)).slice(0, days);
-    const aov = (s) => (s.deals ? s.revenue / s.deals : 0);
+    const aov = (s) => (s.deals ? s.worth / s.deals : 0);
     const by = (v) => `${usdShort(v)} by ${day(lastSame)}`;
     const offerRow = (o) => {
       const s = C.stats(callsFor(o.id), first, t);
@@ -248,7 +270,7 @@
       <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
         <div class="clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
       <div class="row sec first"><h2>This month</h2><span class="mute">All offers combined · ${rangeText(first, t)}</span></div>
-      <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average deal size', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No deals closed yet')}</div>
+      <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(now.cash)}</span> ${delta(now.cash, prev.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
       <div class="row sec"><h2>Offers</h2><span class="mute">This month</span></div>
@@ -507,5 +529,5 @@
     const has = localStorage.getItem('pc:clients') || localStorage.getItem('pc:calls') || localStorage.getItem('pc:settings') || localStorage.getItem('pc:entries') || localStorage.getItem('pc:funnel') || localStorage.getItem('pc:leads');
     $('#app').innerHTML = `<main class="gate"><h1 class="title">The portal now needs a sign-in</h1><p class="mute">Open it at <a class="blue" href="https://org.paidcoaching.com">org.paidcoaching.com</a>.</p>${has ? '<p class="mute">This browser has data from the old version. Download it, then bring it in on the People page.</p><button class="pill main" data-act="oldfile">Download old data</button>' : ''}</main>`;
   }
-  const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
+  const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, sales, ready, bring, sync, links: () => links, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
 })();

@@ -249,7 +249,7 @@ td .pill{height:28px;font-size:12.5px}
 .hub{display:grid;grid-template-columns:210px minmax(0,1fr);gap:24px;align-items:start;max-width:1200px;margin:0 auto}
 .hub nav{padding:10px 8px}.hub nav h2{font-size:12px;font-weight:500;color:var(--mute);padding:8px 12px 4px}.hub nav button{display:block;width:100%;text-align:left;padding:8px 12px;border-radius:9px;color:var(--mid)}.hub nav .on{background:var(--soft);color:var(--ink);font-weight:500}.hub form .mute{margin:10px 0}
 .prose{max-width:640px;line-height:1.7;color:var(--mid);margin-top:16px}.prose p{margin:0 0 16px;overflow-wrap:anywhere}.note3{background:var(--soft);border-left:4px solid #d9483f;border-radius:4px 11px 11px 4px;padding:14px 18px;color:var(--ink);font-weight:500}.note3.green{border-color:#4fae57}
-.hand,.service{display:grid;grid-template-columns:170px 1fr 1.2fr auto;gap:14px;align-items:center;border-top:1px solid var(--line);padding:12px 0}.hand:first-of-type{margin-top:12px}.hand b,.service b{font-weight:500}.service{grid-template-columns:150px 1.2fr 1.4fr auto}.service:first-of-type{border:0}
+.hand,.service{display:grid;grid-template-columns:170px 1fr 1.2fr auto;gap:14px;align-items:center;border-top:1px solid var(--line);padding:12px 0}.hand:first-of-type{margin-top:12px}.hand b,.service b{font-weight:500}.service{grid-template-columns:150px 1.2fr 1.4fr auto}.service:first-of-type{border:0}.service.pay{grid-template-columns:150px 1.6fr 1fr auto}.service.match{grid-template-columns:1fr 1.2fr 1.2fr 220px}.service.match select{width:100%}.service .tools{gap:14px}.steps{margin:0;padding-left:20px;line-height:1.7}
 .stat.small{padding:16px 18px}.stat.small .big{font-size:25px;margin:5px 0}
 .offerbox{display:flex;gap:18px;align-items:center}.offerbox>.badge{width:72px;height:72px;border-radius:15px;font-size:26px}.offerbox .in{display:block;width:340px;margin:5px 0 8px;color:var(--ink);font-size:14.5px}
 .file{cursor:pointer;position:relative}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.file:focus-within{outline:2px solid var(--blue)}
@@ -268,7 +268,7 @@ dialog{max-height:calc(100vh - 40px);overflow-y:auto}
 @media(max-width:1000px){
   .rail{display:flex;position:static;height:auto;flex-direction:row;padding:6px 10px;border-right:0}.rail hr{display:none}.rail .clients{flex-direction:row;overflow-x:auto}
   .three,.halves,.hub{grid-template-columns:minmax(0,1fr)}.four{grid-template-columns:1fr 1fr}.funnel{grid-template-columns:1fr}
-  .lead,.hand,.service{grid-template-columns:1fr 1fr}.asset{grid-template-columns:1fr;gap:6px}.side .brand+nav{padding-top:8px}
+  .lead,.hand,.service,.service.pay,.service.match{grid-template-columns:1fr 1fr}.asset{grid-template-columns:1fr;gap:6px}.side .brand+nav{padding-top:8px}
 }
 @media(max-width:640px){.donut{flex-direction:column;align-items:flex-start}.paybar{grid-template-columns:1fr 1fr}.paybar .track{grid-row:2;grid-column:1/-1}.offerbox .in{width:100%}.top strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.four{padding:18px;gap:16px}.four .big{font-size:27px}.bar.row{flex-wrap:wrap}}
 .band,.unit{flex:none}.fm .row{gap:8px}
