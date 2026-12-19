@@ -433,7 +433,7 @@ Read it all before you're considered onboarded.
 
   // ---------- integrations ----------
   const SERVICES = [
-    ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page']]],
+    ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['GoHighLevel', 'Brings in leads, booked calls and pipeline stages', 'Add leads and calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page'], ['Discord', 'Posts handoffs to your Discord channel', 'Copy handoffs from the Handoffs page']]],
     ['Funnel', [['Meta Ads', 'Brings in spend, CPM, CTR and clicks', 'Type them into Funnel metrics'], ['Typeform', 'Counts applications started and submitted', 'Type them into Funnel metrics'], ['VTurb', 'Tracks plays and how far people watch', 'Type them into Funnel metrics'], ['Trakyo', 'Shows which ad each lead came from', 'Not tracked yet']]],
   ];
   clientPages.integrations = () => page(`<h1 class="title">Integrations</h1><p class="mute gapt">Nothing is connected yet, so for now each number is added by hand.</p>
