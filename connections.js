@@ -184,10 +184,16 @@ async function sync(u, b) {
 }
 const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
 const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only'];
+// Copying can bring along line breaks, invisible characters or the word Bearer. No key has any of those in it.
+const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200b-\u200f\u2060\ufeff]/g, '') : '');
 async function connect(b) {
-  const s = service(b.service), key = typeof b.key === 'string' ? b.key.trim() : '', offer = s.shared ? SHARED : String(b.offer);
+  const s = service(b.service), key = tidy(b.key), offer = s.shared ? SHARED : String(b.offer);
   need(secret(), NOT_SET, 503);
-  need(/^[\x21-\x7e]{8,1000}$/.test(key), `Paste the ${s.name} ${s.keyName || 'API key'}.`);
+  const word = `${s.name} ${s.keyName || 'API key'}`;
+  need(key, `Paste the ${word}.`);
+  need(/^[\x21-\x7e]+$/.test(key), `That ${word} has characters in it that don’t belong, such as dots from a hidden key. Copy it again with the copy button.`);
+  need(key.length >= 8, `That ${word} is too short. Copy the whole thing.`);
+  need(key.length <= 8000, `That is too long to be a ${word}. Copy only the key.`);
   const typed = Object.fromEntries(FIELDS.map((k) => [k, str(b.extra?.[k])]).filter((x) => x[1])); let extra = typed;
   const client = s.shared ? null : await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); need(s.shared || client, 'That client has been deleted.', 409);
   if (isPay(b.service)) { // a key that can't read payments is refused here, before anything is saved

@@ -18,7 +18,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     let raw = ''; for await (const d of req) raw += d; const body = raw ? JSON.parse(raw) : null, u = new URL(req.url, 'http://x'), q = u.searchParams, p = u.pathname, h = req.headers;
     const send = (b, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)); }; S.seen.push(`${req.method} ${req.url}`);
     if (p.startsWith('/calendly')) {
-      if (h.authorization !== 'Bearer calendly-good') return send({}, 401);
+      if (!['Bearer calendly-good', `Bearer ${'eyJ' + 'a'.repeat(3000)}`].includes(h.authorization)) return send({}, 401);
       if (p.endsWith('/users/me')) return send({ resource: { name: 'Ana Admin', uri: 'https://api.calendly.com/users/me1', current_organization: 'https://api.calendly.com/organizations/o1' } });
       const m = /scheduled_events\/([\w-]+)\/invitees/.exec(p); if (m) return send({ collection: [S.invitees[m[1]]], pagination: {} });
       const at = S.events.filter((e) => e.start_time >= (q.get('min_start_time') || '') && e.start_time <= (q.get('max_start_time') || '9')), i = +q.get('page_token') || 0, n = +q.get('count');
@@ -93,6 +93,8 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     event('e1', soon); invitee('e1', 'ana@x.co'); event('e2', soon + 36e5); invitee('e2', 'bo@x.co', { questions_and_answers: [] }); event('e3', soon, { name: 'Onboarding' }); invitee('e3', 'old@x.co'); event('e4', soon, { event_memberships: [{ user_name: 'Alonzo', user_email: '' }] }); invitee('e4', 'triage@x.co');
     for (let i = 0; i < 45; i++) { event('x' + i, soon + 2 * DAY + i * 6e4); invitee('x' + i, `x${i}@x.co`, { questions_and_answers: [] }); }
     await save(['calls', 'typed', { id: 'typed', offer: IB, prospect: 'Bo', email: 'BO@x.co', phone: '', date: dayOf(soon), time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: yesterday }]);
+    assert.match((await connect('calendly', '  ')).body.error, /^Paste the Calendly/); assert.match((await connect('calendly', '••••••••••••')).body.error, /don’t belong/); assert.match((await connect('calendly', 'abc')).body.error, /too short/);
+    const long = 'a'.repeat(3000); await good('calendly', `Bearer eyJ${long.slice(0, 900)}\n ${long.slice(900)}\u200b`, { only: 'strategy, closing' }); // Calendly's tokens are long, and a paste can pick up extra characters
     await good('calendly', 'calendly-good', { only: 'strategy, closing' }); await run('calendly'); let all = await calls();
     const ana = all.find((c) => c.email === 'ana@x.co'); assert.deepEqual([ana.date, ana.time, ana.closer, ana.phone, ana.bookedOn, ana.type, ana.outcome], [dayOf(soon), '15:00', 'Ben', '+1 305 555 0100', yesterday, 'first', null]);
     assert.equal(all.length, 47, 'every page, without the onboarding or the setter’s own call'); const bo = all.filter((c) => c.email.toLowerCase() === 'bo@x.co'); assert.deepEqual([bo.length, bo[0].id, bo[0].prospect, bo[0].time, bo[0].closer], [1, 'typed', 'Bo', '16:00', 'Ben'], 'joined to the call typed by hand');
