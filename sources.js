@@ -11,6 +11,8 @@ const ms = (v, zone) => { const t = typeof v === 'number' || /^\d{12,}$/.test(v)
 const FUNNEL = 'VSL'; // each client has one funnel, saved under this name
 // The optional “only these calendars” box: a few words separated by commas.
 const wanted = (extra, name) => { const words = low(extra.only).split(',').map((x) => x.trim()).filter(Boolean); return !words.length || words.some((w) => low(name).includes(w)); };
+// The events ticked on Integrations, or every event when none are picked. Connections made before there was a list may still have words.
+const picked = (extra, e) => (extra.pick?.length ? extra.pick.some((p) => p.id === e.event_type) : wanted(extra, e.name));
 const meeting = (ref, at, o) => ({ ref, at, date: dayOf(at), time: clockOf(at), outcome: null, email: '', phone: '', ...o });
 const AHEAD = 60; // days of upcoming calls to bring in
 const span = (r) => ({ from: new Date(dayStart(r.from)).toISOString(), to: new Date(dayStart(addDays(r.today, AHEAD))).toISOString() });
@@ -19,7 +21,7 @@ const bounds = (day) => [new Date(dayStart(day)).toISOString(), new Date(dayStar
 const CONVERSATION = 60; // seconds: shorter calls aren't worth reading for a handoff
 
 const calendly = {
-  name: 'Calendly', access: 'Make a new token with users:read and scheduled_events:read.',
+  name: 'Calendly', access: 'Make a new token with users:read, event_types:read and scheduled_events:read.',
   url: (p) => `${base('CALENDLY', 'https://api.calendly.com')}${p}`, auth: (key) => ({ Authorization: `Bearer ${key}` }),
   async check(key) {
     const me = (await get(this, this.url('/users/me'), this.auth(key))).resource || {}, try1 = (k, v) => get(this, this.url(`/scheduled_events?${new URLSearchParams({ [k]: v, count: 1 })}`), this.auth(key));
@@ -28,10 +30,29 @@ const calendly = {
     await try1('user', me.uri); return { label: `${str(me.name)}, only their own calls`, scope: 'user', uri: str(me.uri) };
   },
   first: (r) => ({ step: 'meet', ...span(r), cursor: '' }),
+  // Every event that can be booked, plus any booked around now that the first list leaves out. Some keys may only read bookings.
+  async events(c) {
+    const now = Date.now(), all = async (path, q) => {
+      const out = []; let cursor = '';
+      for (let i = 0; i < 10; i++) {
+        const r = await get(this, this.url(`/${path}?${new URLSearchParams({ [c.extra.scope]: c.extra.uri, count: 100, ...q, ...(cursor ? { page_token: cursor } : {}) })}`), this.auth(c.key));
+        out.push(...list(this, r.collection)); cursor = r.pagination?.next_page_token; if (!cursor) break;
+      }
+      return out;
+    };
+    let partial = false;
+    const [types, booked] = await Promise.all([all('event_types', {}).catch((e) => { if (e.code !== 403) throw e; partial = true; return []; }), all('scheduled_events', { min_start_time: new Date(now - 30 * 864e5).toISOString(), max_start_time: new Date(now + AHEAD * 864e5).toISOString(), sort: 'start_time:desc' })]);
+    const found = new Map(), recent = new Set(booked.map((e) => e.event_type).filter(Boolean));
+    for (const t of types) if (t.uri && !t.deleted_at && (t.active !== false || recent.has(t.uri))) found.set(t.uri, { id: t.uri, name: str(t.name) || 'No name', note: [str(t.profile?.name), t.duration ? `${Number(t.duration)} min` : '', t.active === false ? 'turned off' : ''].filter(Boolean).join(' · ') });
+    for (const e of booked) if (e.event_type && !found.has(e.event_type)) found.set(e.event_type, { id: e.event_type, name: str(e.name) || 'No name', note: str(e.event_memberships?.[0]?.user_name) });
+    for (const p of c.extra.pick || []) if (!found.has(p.id)) found.set(p.id, { ...p, note: 'no recent bookings' });
+    const events = [...found.values()].map((x) => ({ ...x, on: picked(c.extra, { event_type: x.id, name: x.name }) }));
+    return { partial, events: events.sort((a, b) => recent.has(b.id) - recent.has(a.id) || a.name.localeCompare(b.name) || a.note.localeCompare(b.note)) };
+  },
   async page(c, at) {
     const id = (uri) => /scheduled_events\/([\w-]+)/.exec(uri || '')?.[1];
     const r = await get(this, this.url(`/scheduled_events?${new URLSearchParams({ [c.extra.scope]: c.extra.uri, min_start_time: at.from, max_start_time: at.to, sort: 'start_time:asc', count: 20, ...(at.cursor ? { page_token: at.cursor } : {}) })}`), this.auth(c.key));
-    const now = Date.now(), all = list(this, r.collection).filter((e) => wanted(c.extra, e.name) && ms(e.start_time)).filter((e) => {
+    const now = Date.now(), events = list(this, r.collection), all = events.filter((e) => picked(c.extra, e) && ms(e.start_time)).filter((e) => {
       const old = c.known.get('call:' + id(e.uri)), since = now - ms(e.start_time);
       return !old || old.up !== e.updated_at || (since > 0 && since < 2 * 864e5); // no-shows are marked on the person, not the event
     });
@@ -43,7 +64,7 @@ const calendly = {
         outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
       });
     })).filter(Boolean);
-    return { meetings, next: r.pagination?.next_page_token ? { ...at, cursor: r.pagination.next_page_token } : null };
+    return { meetings, unpicked: c.extra.pick?.length ? events.filter((e) => !picked(c.extra, e)).map((e) => id(e.uri)) : [], next: r.pagination?.next_page_token ? { ...at, cursor: r.pagination.next_page_token } : null };
   },
 };
 

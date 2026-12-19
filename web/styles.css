@@ -422,3 +422,14 @@ th.kpi{color:var(--blue-ink);font-weight:500}.kpi svg.i{width:12px;height:12px;v
 select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,button.pill.chip[aria-pressed] em{color:var(--mid)}
 .page{padding-top:32px}@media(max-width:1000px){.page{padding-top:24px}}
 .bar>.search{flex:0 1 280px;min-width:200px}.form input:disabled{opacity:.45}@media(max-width:640px){.bar>.search{flex:1 1 100%}}
+
+/* ---------- editing a connected service ---------- */
+.rows,.ticks{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.rows button,.form .ticks label{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;text-align:left;font-size:13px;color:var(--ink);cursor:pointer;margin:0}
+.rows button{justify-content:space-between}.rows button+button,.ticks label+label{border-top:1px solid var(--line)}
+.rows button:hover,.ticks label:hover{background:var(--soft)}.rows button:disabled{cursor:default;opacity:.7}
+.rows b,.ticks b,.ehead b{font-weight:500}.rows span{color:var(--mute);font-size:12px}.rows .danger2 b{color:var(--red)}
+.form .ticks{max-height:min(264px,38vh);overflow-y:auto}.form .ticks input{width:17px;height:17px;flex:none;margin:0;accent-color:var(--blue)}
+.ticks span{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}.ticks small{color:var(--mute);font-size:12px}
+.ehead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px}#events .mute{margin-top:8px}
+.rows button:focus-visible,.ticks input:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:10px}.ticks input:focus-visible{outline-offset:2px;border-radius:3px}

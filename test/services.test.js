@@ -20,6 +20,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     if (p.startsWith('/calendly')) {
       if (!['Bearer calendly-good', `Bearer ${'eyJ' + 'a'.repeat(3000)}`].includes(h.authorization)) return send({}, 401);
       if (p.endsWith('/users/me')) return send({ resource: { name: 'Ana Admin', uri: 'https://api.calendly.com/users/me1', current_organization: 'https://api.calendly.com/organizations/o1' } });
+      if (p.endsWith('/event_types')) return S.noTypes ? send({}, 403) : send({ collection: S.types, pagination: {} });
       const m = /scheduled_events\/([\w-]+)\/invitees/.exec(p); if (m) return send({ collection: [S.invitees[m[1]]], pagination: {} });
       const at = S.events.filter((e) => e.start_time >= (q.get('min_start_time') || '') && e.start_time <= (q.get('max_start_time') || '9')), i = +q.get('page_token') || 0, n = +q.get('count');
       return send({ collection: at.slice(i, i + n), pagination: { next_page_token: at.length > i + n ? String(i + n) : null } });
@@ -107,6 +108,23 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     const e2 = S.events.find((e) => /e2$/.test(e.uri)); Object.assign(e2, { status: 'canceled', updated_at: 'u2' }); Object.assign(S.invitees.e2, { status: 'canceled', rescheduled: true, new_invitee: 'https://api.calendly.com/scheduled_events/e5/invitees/i-e5' });
     event('e5', soon + DAY); invitee('e5', 'bo@x.co', { questions_and_answers: [], old_invitee: S.invitees.e2.uri }); Object.assign(S.events.find((e) => /x1$/.test(e.uri)), { status: 'canceled', updated_at: 'u2' }); await run('calendly'); all = await calls();
     const moved = all.find((c) => c.movedFrom), from = all.find((c) => c.id === 'typed'); assert.deepEqual([from.outcome, from.nextId, from.movedTo.date, moved.movedFrom, moved.bookedOn], ['Rescheduled', moved.id, dayOf(soon + DAY), 'typed', yesterday]); assert.equal(all.find((c) => c.email === 'x1@x.co').outcome, 'Cancelled');
+  });
+
+  await t.test('Calendly: picking events', async () => {
+    const T = (x) => `https://api.calendly.com/event_types/${x}`, offer = 'picks', has = async () => (await calls()).filter((c) => c.offer === offer).map((c) => c.email).sort(), act = (name, b) => post(name, { offer, service: 'calendly', ...b }), kept = S.events.splice(0);
+    await save(['clients', offer, { id: offer, name: 'Picks', team: [{ name: 'Ben', role: 'closer' }] }]);
+    event('p1', soon, { event_type: T('sales') }); invitee('p1', 'p1@x.co'); event('p2', soon + 36e5, { name: 'Onboarding', event_type: T('onb') }); invitee('p2', 'p2@x.co'); event('p3', soon + 72e5, { name: 'Onboarding', event_type: T('onb') }); invitee('p3', 'p3@x.co');
+    S.types = [{ uri: T('sales'), name: 'Strategy call', active: true, duration: 45, profile: { name: 'Ben Carter' } }, { uri: T('new'), name: 'A new one', active: true }, { uri: T('dead'), name: 'Old', active: false }];
+    assert.equal((await act('events')).status, 404); await good('calendly', 'calendly-good', {}, offer); await run('calendly', offer); assert.deepEqual(await has(), ['p1@x.co', 'p2@x.co', 'p3@x.co']);
+    let r = (await act('events')).body; assert.equal(r.partial, false); assert.deepEqual(r.events.map((e) => [e.name, e.note, e.on]), [['Onboarding', 'Ben Carter', true], ['Strategy call', 'Ben Carter · 45 min', true], ['A new one', '', true]]);
+    S.noTypes = true; r = (await act('events')).body; assert.equal(r.partial, true); assert.deepEqual(r.events.map((e) => e.name), ['Onboarding', 'Strategy call']); S.noTypes = false;
+    assert.equal((await act('choose', { pick: 'x' })).status, 400); assert.equal((await act('choose', { pick: [{ id: T('sales') }] })).status, 400);
+    const p3 = (await calls()).find((c) => c.email === 'p3@x.co'); await save(['calls', p3.id, { ...p3, outcome: 'Closed', revenue: 100 }]);
+    assert.equal((await act('choose', { pick: [{ id: T('sales'), name: 'Strategy call' }] })).status, 200); await run('calendly', offer); assert.deepEqual(await has(), ['p1@x.co', 'p3@x.co'], 'a call someone logged stays');
+    assert.deepEqual((await act('events')).body.events.filter((e) => e.on).map((e) => e.name), ['Strategy call']);
+    await good('calendly', 'calendly-good', {}, offer); assert.equal((await data()).links.find((l) => l.offer === offer).extra.pick.length, 1, 'a new key keeps the ticks');
+    await act('choose', { pick: [] }); await run('calendly', offer); assert.deepEqual(await has(), ['p1@x.co', 'p2@x.co', 'p3@x.co'], 'ticking it again brings its calls back');
+    assert.equal((await post('save', { del: [['clients', offer]] })).status, 200); S.events.splice(0, S.events.length, ...kept);
   });
 
   await t.test('GoHighLevel: leads, dials and the setter scorecard', async () => {

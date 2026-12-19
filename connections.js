@@ -46,6 +46,7 @@ async function savePayments(q, c, rows) {
 async function saveFound(q, c, found, calendar) {
   const b = await records.open(q, c.offer, c.service); let changed = false;
   if (found.meetings) records.meetings(b, found.meetings);
+  if (found.unpicked) records.unpick(b, found.unpicked);
   const nums = found.day ? records.crmDay(b, found) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
   if (found.recordings) records.recordings(b, found.recordings);
   if (found.match) records.matchRecordings(b, calendar);
@@ -201,6 +202,8 @@ async function connect(b) {
   } else extra = { ...typed, ...await s.check(key, typed, client && JSON.parse(client.value).name) };
   await transaction(async (q) => {
     await q.one('UPDATE meta SET v=v+1 RETURNING v');
+    const old = s.events && await q.one('SELECT extra FROM connections WHERE offer=$1 AND service=$2', offer, b.service), was = old ? JSON.parse(old.extra) : {};
+    if (was.uri && was.uri === extra.uri) extra = { ...(was.pick ? { pick: was.pick } : was.only ? { only: was.only } : {}), ...extra }; // a new key for the same account keeps the ticked events
     need(s.shared || await q.one("SELECT 1 AS x FROM items WHERE kind='clients' AND id=$1", offer), 'That client has been deleted.', 409);
     await drop(q, offer, b.service); // a new key may be a different account, so its payments start from scratch
     await q.run("INSERT INTO connections(id, offer, service, key, hint, state, extra, ready) VALUES($1,$2,$3,$4,$5,'{}',$6,$7)", crypto.randomUUID(), offer, b.service, lock(key, `${offer}|${b.service}`), key.slice(-4), JSON.stringify(extra), !!s.push);
@@ -217,4 +220,19 @@ async function disconnect(b) {
   await transaction(async (q) => { await q.one('UPDATE meta SET v=v+1 RETURNING v'); await drop(q, s.shared ? SHARED : b.offer, b.service); });
   return {};
 }
-module.exports = { links, sync, connect, disconnect, handoff, isSetUp: () => !!secret() };
+// ---------- choosing which events to bring in ----------
+async function eventsOf(b) {
+  const s = service(b.service); need(s.events && typeof b.offer === 'string', 'Bad request.'); need(secret(), NOT_SET, 503);
+  const c = await one('SELECT * FROM connections WHERE offer=$1 AND service=$2', b.offer, b.service); need(c, `Connect ${s.name} first.`, 404);
+  return { s, c, extra: JSON.parse(c.extra) };
+}
+async function events(b) { const { s, c, extra } = await eventsOf(b); return s.events({ key: unlock(c.key, `${c.offer}|${c.service}`), extra }); }
+// An empty pick means every event, including ones made later. The new id stops an update that is still running with the old choice.
+async function choose(b) {
+  need(Array.isArray(b.pick) && b.pick.length <= 1000 && b.pick.every((p) => p && typeof p.id === 'string' && p.id && p.id.length <= 200 && typeof p.name === 'string'), 'Bad request.');
+  const { c, extra } = await eventsOf(b), { only, pick, ...rest } = extra;
+  const next = { ...rest, ...(b.pick.length ? { pick: b.pick.map((p) => ({ id: p.id, name: str(p.name) })) } : {}) };
+  const row = await one("UPDATE connections SET id=$1, extra=$2, state='{}', error='', busy=0, synced=0 WHERE id=$3 RETURNING id", crypto.randomUUID(), JSON.stringify(next), c.id);
+  need(row, 'This connection was just changed somewhere else. Open Edit again.', 409); await run('UPDATE meta SET v=v+1'); return {};
+}
+module.exports = { links, sync, connect, events, choose, disconnect, handoff, isSetUp: () => !!secret() };

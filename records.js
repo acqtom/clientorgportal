@@ -31,7 +31,7 @@ async function open(q, offer, service) {
       const set = [...touched].map((k) => { const [kind, id] = k.split('|'), v = (kind === 'calls' ? calls : leads).get(id); return [kind, id, v && JSON.stringify(v)]; });
       const put = set.filter(([k, id, v]) => v && v !== before.get(`${k}|${id}`)), del = set.filter(([k, id, v]) => !v && before.has(`${k}|${id}`));
       if (put.length) await q.run('INSERT INTO items(kind, id, offer, value) SELECT kind, id, $1, value FROM unnest($2::text[], $3::text[], $4::text[]) AS t(kind, id, value) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value', offer, ...[0, 1, 2].map((i) => put.map((x) => x[i])));
-      if (del.length) await q.run("DELETE FROM items WHERE kind='leads' AND id=ANY($1::text[])", del.map((x) => x[1]));
+      if (del.length) await q.run('DELETE FROM items USING unnest($1::text[], $2::text[]) AS t(k, i) WHERE kind=t.k AND id=t.i', del.map((x) => x[0]), del.map((x) => x[1]));
       await remember(q, offer, service, [...known].filter(([k, v]) => JSON.stringify(v) !== was.get(k)));
       const gone = [...was.keys()].filter((k) => !known.has(k)); if (gone.length) await q.run('DELETE FROM synced WHERE offer=$1 AND service=$2 AND ref=ANY($3::text[])', offer, service, gone);
       return put.length + del.length > 0;
@@ -74,6 +74,14 @@ function meetings(b, list) {
     if (!a || !z || a === z || z.movedFrom || a.nextId) continue;
     Object.assign(z, { movedFrom: a.id, bookedOn: a.bookedOn, type: a.type }); Object.assign(a, { nextId: z.id, movedTo: { date: z.date, time: z.time } }); if (!a.outcome || a.outcome === 'Cancelled') a.outcome = 'Rescheduled';
     b.touch('calls', a.id); b.touch('calls', z.id);
+  }
+}
+// Takes out calls from events that are no longer ticked, unless someone has worked on them. Ticking the event again brings them back.
+function unpick(b, refs) {
+  for (const ref of refs.map((r) => 'call:' + r)) {
+    const had = b.known.get(ref), call = had?.to && b.calls.get(had.to); if (!call || !had.to.startsWith(b.service + '-')) continue;
+    const start = fresh(b, had.to, had.was), worked = Object.keys(call).some((k) => !['type', 'bookedOn', 'funnel'].includes(k) && JSON.stringify(call[k]) !== JSON.stringify(start[k]));
+    if (!worked) { b.calls.delete(had.to); b.touch('calls', had.to); b.known.delete(ref); }
   }
 }
 
@@ -174,4 +182,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id);
 }
-module.exports = { open, meetings, crmDay, numbers, recordings, matchRecordings, logCall, same, starts };
+module.exports = { open, meetings, unpick, crmDay, numbers, recordings, matchRecordings, logCall, same, starts };
