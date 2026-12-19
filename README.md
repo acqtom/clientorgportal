@@ -17,7 +17,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 - In `web/`: `login.html` and `login.js` are the sign-in page, `people.js` the People page.
 - `calc.js`: projections, dates and sales stats. `metrics.js`: scorecard and funnel definitions, scoring, payment link prices. Neither touches the page.
 - `app.js`: shell, storage, charts, Home, Sales boards, Projections, Playbooks.
-- `client.js`: the client pages. `funnel.js`: Scorecards and Funnel metrics.
+- `client.js`: the client pages. `funnel.js`: Scorecards and Funnel metrics. `huddles.js`: Daily Huddles, with its feedback rules in `reflect.js`.
 
 ## How numbers are counted
 
@@ -38,6 +38,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - GoHighLevel or Close: leads, whether each was called, and the setter scorecard. A conversation is an answered call of two minutes or more. A new-lead dial is to someone who came in that day. GoHighLevel calls count as answered from 30 seconds, because it marks voicemail as completed.
 - Today turns a booked call red, with Unconfirmed ticked, until its handoff has been sent (to Discord or Slack, or copied) or someone ticks a Handoff box or unticks Unconfirmed. The portal can post to Discord but not read it, so a handoff typed straight into Discord needs the tick.
 - Today lists leads from the last 24 hours that nobody has called, from qualified countries only (by phone code; Edit countries changes them per client). A dial in the CRM clears one by itself, or press Mark as called. Open in CRM goes to the person's page there.
+- Daily Huddles fills in each rep's day, KPIs, feedback and tomorrow's calls from the portal's own numbers. KPIs come from Edit KPIs, or the weekly Scorecards targets over seven days, and a commitment made in a huddle replaces them for the next one. Typed text replaces the automatic text; emptying the box brings it back.
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.

@@ -51,6 +51,7 @@ test('sign-in, invites and access', async (t) => {
   const save = async (set, del) => (await post('save', { set, del }, rep)).status, IB = 'investors-blueprint';
   assert.equal(await save([['calls', 'c2', { id: 'c2', offer: IB }]]), 200);
   assert.equal(await save([['settings', `${IB}|kill`, {}]]), 200);
+  assert.equal(await save([['huddles', `${IB}|2026-12-10|notes`, { text: 'Hi' }]]), 200); assert.equal(await save([['huddles', 'acme|2026-12-10|notes', { text: 'Hi' }]]), 403); assert.equal(await save([], [['huddles', `${IB}|2026-12-10|notes`]]), 200);
   assert.equal(await save([['settings', `${IB}|pay`, {}]]), 403);
   assert.equal(await save([['calls', 'c3', { id: 'c3', offer: 'acme' }]]), 403);
   assert.equal(await save([['calls', 'c1', { id: 'c1', offer: IB }]]), 403); // taking over another client's call

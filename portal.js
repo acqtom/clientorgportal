@@ -56,10 +56,10 @@ async function sendInvite(req, u) {
 // Which client each kind of record belongs to. Settings are stored one section at a time.
 const offerOf = {
   clients: (id) => id, calls: (id, v) => v.offer, leads: (id, v) => v.offer,
-  entries: (id) => id.split('|')[0], funnel: (id) => id.split('|')[0], settings: (id) => id.split('|')[0], ended: (id) => id.split('|')[1],
+  entries: (id) => id.split('|')[0], huddles: (id) => id.split('|')[0], funnel: (id) => id.split('|')[0], settings: (id) => id.split('|')[0], ended: (id) => id.split('|')[1],
 };
 const maySee = (u, offer) => u.owner || u.offers.includes(offer);
-// Members work calls, leads, numbers and the kill list. Setup stays with the king admin.
+// Members work calls, leads, numbers, huddles and the kill list. Setup stays with the king admin.
 const mayWrite = (u, kind, id, offer) => u.owner || (maySee(u, offer) && kind !== 'clients' && (kind !== 'settings' || id.split('|')[1] === 'kill'));
 const DENIED = 'Only the king admin can change that.';
 const isOffer = (o) => typeof o === 'string' && /^[a-z0-9-]+$/.test(o);
@@ -176,7 +176,7 @@ const prepare = () => (setup ??= (async () => {
 })().catch((e) => { setup = null; throw e; }));
 
 const PUBLIC = { '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png' };
-const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people'].map((n) => [`/${n}.js`, `${n}.js`])) };
+const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles'].map((n) => [`/${n}.js`, `${n}.js`])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const read = (req, max) => new Promise((done, fail) => {
   const parts = []; let size = 0;

@@ -133,6 +133,7 @@
 
   // ---------- today ----------
   let dayShown = null, person = '', killOpen = false;
+  const handed = (c) => !!c.handoff?.sent || Object.entries(c.checks || {}).some(([k, on]) => on && /:handoff$/i.test(k));
   // When a lead came in. Older ones only have the text, such as "Dec 6, 11:53 PM" in New York time.
   const cameIn = (l) => { const now = Date.now(); if (l.when) return l.when; if (!/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M$/.test(l.at)) return now; const v = Date.parse(`${l.at.replace(',', ` ${new Date().getFullYear()}`)} UTC`) + 5 * 36e5; return v > now + 864e5 ? v - 365 * 864e5 : Math.min(v, now); };
   clientPages.today = (o) => {
@@ -145,7 +146,7 @@
     const head = ([g, n]) => `<th colspan="${n}" class="g ${g}"><span>${WHO[g]}</span></th>`;
     const tick = (c, g, l) => { const on = ticked(c, `${g}:${l}`); return `<td class="c"><button class="tick ${g}" data-act="tick" data-id="${esc(c.id)}" data-k="${esc(`${g}:${l}`)}" aria-pressed="${on}" aria-label="${esc(l)} for ${esc(c.prospect)}">${on ? '✓' : ''}</button></td>`; };
     // A coming call is unconfirmed until its handoff has been sent, or someone ticks a Handoff box. It ticks itself, and anyone can untick it.
-    const handed = (c) => !!c.handoff?.sent || Object.entries(c.checks || {}).some(([k, on]) => on && /:handoff$/i.test(k)), due = (c) => !c.outcome && c.date >= t && !handed(c), open = (c) => due(c) && !c.checks?.cleared;
+    const due = (c) => !c.outcome && c.date >= t && !handed(c), open = (c) => due(c) && !c.checks?.cleared;
     const status = (c) => `<td class="c">${off(c) ? '' : `<button class="tick un" data-act="tick" data-id="${esc(c.id)}" data-k="cleared" aria-pressed="${open(c)}" aria-label="Unconfirmed: ${esc(c.prospect)}" title="${open(c) ? 'No handoff yet. Click to untick' : ''}" ${due(c) ? '' : 'disabled'}>${open(c) ? '✓' : ''}</button>`}</td>`;
     const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
       ${status(c)}${off(c) ? (s.steps.length ? `<td colspan="${s.steps.length}"></td>` : '') : s.steps.map(([g, l]) => tick(c, g, l)).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
@@ -578,5 +579,5 @@ Read it all before you're considered onboarded.
     ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
     <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
 
-  window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
+  window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf, handed, ticked, clock, byTime };
 })();
