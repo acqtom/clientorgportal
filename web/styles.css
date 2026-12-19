@@ -349,3 +349,40 @@ dialog .form{padding:12px 20px 0}dialog .error{margin:6px 20px}dialog .actions{p
 }
 @media(max-width:1000px){.fold{display:none}}
 @media(prefers-reduced-motion:reduce){.shell,.side,.top .fold{transition:none!important}}
+/* ---------- finish: neutral greys, hairlines and thin icons. Blue is kept for buttons, charts and what is active ---------- */
+:root{--rail:#f1f1f4;--bg:#f5f5f7;--panel:#f5f5f7;--side:#fff;--ink:#1d1d1f;--mid:#57575c;--mute:#6e6e73;--line:#e9e9ed;--soft:#efeff2;--field:#f5f5f7;--field-line:#dadade;--pick:#f0f0f3;--hair:rgba(0,0,0,.09);--grad:linear-gradient(180deg,#5878f4,#4666ea);--shadow:0 0 0 .5px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.03),0 8px 24px -10px rgba(0,0,0,.07)}
+[data-theme=dark]{--rail:#0c0c0e;--bg:#121214;--panel:#121214;--side:#18181b;--card:#1d1d20;--ink:#f5f5f7;--mid:#b4b4ba;--mute:#98989f;--line:#2a2a2e;--soft:#29292d;--field:#26262a;--field-line:#3c3c42;--pick:#2a2a2e;--hair:rgba(255,255,255,.13);--grad:linear-gradient(180deg,#5878f4,#4666ea);--shadow:0 0 0 .5px rgba(255,255,255,.07),0 8px 24px -12px rgba(0,0,0,.6)}
+body{letter-spacing:-.006em;text-rendering:optimizeLegibility}
+svg.i{stroke-width:1.35}
+
+.rail svg.i{width:17px;height:17px;stroke-width:1.25}.rail a,.rail button{color:var(--mid);transition:background .18s,color .18s}
+.rail a:hover,.rail button:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.rail .on{background:var(--card);box-shadow:0 0 0 .5px var(--hair),0 1px 3px rgba(0,0,0,.08)}
+.badge,.rail .badge,.rail .me{border-color:var(--hair);background:var(--card);color:var(--ink);font-weight:600}
+.rail .clients a:hover{background:none}.rail .clients .on{background:none;box-shadow:none}
+.rail .clients .badge{transition:box-shadow .18s}.rail .clients a:hover .badge{box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 7%,transparent)}
+.rail .clients .on .badge,.rail .clients .on:hover .badge{box-shadow:0 0 0 2px var(--rail),0 0 0 3.5px var(--ink)}
+.rail .add{border-color:color-mix(in srgb,var(--mute) 60%,transparent)}.rail .clients{padding:4px 0;margin:-4px 0}
+.block .badge,.book .badge{background:var(--blue-bg);color:var(--blue-ink);border-color:transparent}
+
+.side .brand{font-size:14.5px}.sidehead{margin-bottom:10px}.fold svg.i{stroke-width:1.25}.fold:hover{background:var(--pick)}
+.side nav a{height:33px;font-size:13.5px;font-weight:450;letter-spacing:-.008em;border-radius:8px;margin-bottom:2px;transition:background .18s,color .18s}
+.side nav a:hover{background:color-mix(in srgb,var(--pick) 60%,transparent)}
+.side nav a.on{background:var(--pick);color:var(--ink);font-weight:500}.side nav a.on svg{color:var(--blue)}
+.side nav svg.i{width:15.5px;height:15.5px;stroke-width:1.2}
+.side h2{font-size:10.5px;font-weight:500;letter-spacing:.07em;padding:17px 10px 7px}
+.top{background:color-mix(in srgb,var(--panel) 72%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px)}.top strong{font-size:13.5px;letter-spacing:-.012em}
+
+.card{border-color:transparent}
+.pill{transition:background .18s,box-shadow .18s,opacity .18s}
+.pill.main{box-shadow:0 1px 2px rgba(40,64,160,.22)}.pill.main:hover{filter:brightness(1.05)}
+.pill.line{border-color:var(--field-line);box-shadow:0 1px 1.5px rgba(0,0,0,.03)}.pill.line:hover{background:var(--field)}
+.pill.chip{background:var(--card);border-color:var(--field-line);box-shadow:0 1px 1.5px rgba(0,0,0,.03)}button.pill.chip[aria-pressed=true]{background:var(--blue-bg);border-color:var(--blue-line);color:var(--blue-ink)}
+.pill:active,.side nav a:active,.arrow:active,.fold:active{opacity:.72}
+.seg{border-color:transparent;background:color-mix(in srgb,var(--ink) 6%,transparent)}.seg button[aria-pressed=true]{box-shadow:0 0 0 .5px rgba(0,0,0,.04),0 1px 3px rgba(0,0,0,.12)}[data-theme=dark] .seg button[aria-pressed=true]{background:#48484e}
+dialog,.menu{border-color:var(--hair);box-shadow:0 1px 2px rgba(0,0,0,.05),0 24px 60px -12px rgba(0,0,0,.24)}dialog::backdrop{background:rgba(245,245,247,.6);backdrop-filter:saturate(160%) blur(10px)}
+@media(prefers-reduced-motion:reduce){.rail a,.rail button,.rail .badge,.side nav a,.pill{transition:none}}
+[data-theme=dark] dialog::backdrop{background:rgba(0,0,0,.5)}
+.pill.chip{border-radius:8px}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}.rail .clients{scrollbar-width:none}
+@media(max-width:1000px){.side nav{scrollbar-width:none}}
