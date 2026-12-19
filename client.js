@@ -1,0 +1,439 @@
+// Every page inside a client except Scorecards and Funnel metrics, which are in funnel.js.
+(function () {
+  const A = window.App, C = window.Calc, M = window.Metrics;
+  const { $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS } = A;
+  const page = (html) => { $('.page').innerHTML = html; };
+  const clientOf = (id) => db.clients.find((o) => o.id === id);
+  const names = (o, role) => o.team.filter((p) => p.role === role).map((p) => p.name);
+  const clock = (t) => { if (!t) return '—'; const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`; };
+  const byTime = (a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99'));
+  const amount = (v) => { const n = Number(String(v).replace(/[$,%\s]/g, '')); return Number.isFinite(n) && n >= 0 ? n : null; };
+  const safeUrl = (v) => { try { const u = new URL(v); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; } };
+  const lines = (v) => [...new Set(String(v).split('\n').map((x) => x.trim()).filter(Boolean))];
+  const none = '<em class="mute">Not filled in yet</em>';
+  const saveCall = (next) => put('calls', db.calls.map((c) => (c.id === next.id ? next : c)));
+  async function copy(text, el) {
+    try { await navigator.clipboard.writeText(text); const was = el.textContent; el.textContent = 'Copied'; setTimeout(() => { el.textContent = was; }, 1200); } catch { prompt('Copy this:', text); }
+  }
+  function download(name, rows) {
+    // Text starting with = or @ would run as a formula in a spreadsheet.
+    const cell = (v) => { let s = String(v ?? ''); if (/^[=@\t]/.test(s) || (/^[+-]/.test(s) && !/^[+-][\d\s().-]*$/.test(s))) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // ---------- per-client settings ----------
+  const DEFAULT = {
+    checks: { setter: ['Groupchat made', 'Assets sent', 'Handoff', 'Resource #1', 'Resource #2'], closer: ['Closer vid', 'Morning asset', '2hr before prep text', '20 min prep text + video'], call: ['Handoff', 'Confirmed'] },
+    kill: {}, targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
+    questions: ['What made them book the call?', 'Current situation', 'Monthly income', 'Main goal', 'Why now?', 'Biggest problem right now', 'What have they already tried?', 'What happens if nothing changes?', 'Money available to invest', 'Who else is part of the decision?', 'Objections so far', 'How did they find us?', 'Anything else the closer should know'],
+    pay: {
+      Whop: { full: 2.7, alt: 27.7, rows: Array.from({ length: 11 }, (_, i) => ({ keep: 1000 + i * 500, full: '', alt: '' })) },
+      Stripe: { full: 2.9, alt: null, rows: [] }, Commas: { full: 0, alt: null, rows: [] },
+    },
+  };
+  const cfg = (id) => ({ ...structuredClone(DEFAULT), ...db.settings[id] });
+  const setCfg = (id, change) => put('settings', { ...db.settings, [id]: { ...db.settings[id], ...change } });
+
+  // ---------- add a client ----------
+  ACT.addclient = () => openDialog('Add a client', `
+    <label class="wide">Client name<input name="name" autofocus maxlength="60"></label>
+    <label class="wide">Closers<input name="closer" placeholder="Names, separated by commas"></label>
+    <label class="wide">Setters<input name="setter" placeholder="Names, separated by commas"></label>`, (f) => {
+    const name = f.get('name').trim(), people = (role) => f.get(role).split(',').map((n) => n.trim()).filter(Boolean).map((n) => ({ name: n, role }));
+    if (!name) return 'Give the client a name.';
+    if (db.clients.some((o) => o.name.toLowerCase() === name.toLowerCase())) return 'You already have a client with that name.';
+    const team = [...people('closer'), ...people('setter')], problem = teamProblem(team);
+    if (problem) return problem;
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'client';
+    let id = base, n = 2;
+    while (clientOf(id)) id = `${base}-${n++}`;
+    if (!put('clients', [...db.clients, { id, name, team }])) return 'Not saved.';
+    location.hash = `#/offers/${id}/today`;
+  }, '', 'Add client');
+  const teamProblem = (team) => {
+    const all = team.map((p) => p.name.toLowerCase());
+    if (all.some((n) => n.includes('|'))) return 'Names can’t contain the | character.';
+    return new Set(all).size < all.length ? 'Two people have the same name. Add a last initial to tell them apart.' : '';
+  };
+
+  // ---------- call form ----------
+  // One record per call: it starts with no outcome, and logging it fills the outcome in.
+  function callForm(offerId, id, preset = {}) {
+    const o = clientOf(offerId), old = db.calls.find((x) => x.id === id), adding = preset.adding;
+    const c = old || { date: preset.date || today(), time: '', type: 'first', closer: names(o, 'closer')[0] || '', setter: names(o, 'setter')[0] || '', funnel: 'VSL', prospect: '', email: '', phone: '', outcome: null, plan: 'full', revenue: 0, payments: [] };
+    const atCall = c.payments.find((p) => p.atCall);
+    const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">Nobody</option>${options(list, c[role])}`; };
+    const pick = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+    openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `
+      <label class="wide">Prospect<input name="prospect" value="${esc(c.prospect)}" ${old ? '' : 'autofocus'}></label>
+      <label>Email<input name="email" type="email" value="${esc(c.email)}"></label><label>Phone<input name="phone" type="tel" value="${esc(c.phone)}"></label>
+      <label>Date<input type="date" name="date" value="${c.date}"></label><label>Time<input type="time" name="time" value="${c.time}"></label>
+      <label>Closer<select name="closer">${who('closer')}</select></label><label>Setter<select name="setter">${who('setter')}</select></label>
+      <label>Call<select name="type">${pick([['first', 'First call'], ['second', '2nd call']], c.type)}</select></label><label>Funnel<select name="funnel">${options(['VSL', 'Webinar'], c.funnel)}</select></label>
+      ${adding ? '' : `<label class="wide">Outcome<select name="outcome" data-change="outcome"><option value="">Not happened yet</option>${options(C.OUTCOMES, c.outcome)}</select></label>
+      <div class="checks wide" data-when="No Close,Disqualified,2nd Call"><label><input type="checkbox" name="pitched" ${c.pitched ? 'checked' : ''}>Offer made</label></div>
+      <label data-when="Closed">Deal value ($)<input name="revenue" inputmode="decimal" value="${c.revenue || ''}"></label>
+      <label data-when="Closed">Cash collected on the call ($)<input name="cash" inputmode="decimal" value="${atCall?.amount || ''}"></label>
+      <label class="wide" data-when="Closed">How they paid<select name="plan">${pick([['full', 'Paid in full'], ['plan', 'Payment plan'], ['deposit', 'Deposit']], c.plan)}</select></label>
+      ${c.nextId ? '' : '<label data-when="Rescheduled,2nd Call">New date<input type="date" name="nextDate"></label><label data-when="Rescheduled,2nd Call">New time<input type="time" name="nextTime"></label>'}`}`, (f) => {
+      const get = (k) => (f.get(k) || '').trim(), outcome = get('outcome') || null, closed = outcome === 'Closed', nextDate = get('nextDate');
+      const revenue = closed ? amount(get('revenue')) : 0, cash = closed ? amount(get('cash')) : 0;
+      if (!get('prospect')) return 'Add the prospect’s name.';
+      if (!get('date')) return 'Pick a date.';
+      if (get('date') > today() && outcome && !['Cancelled', 'Rescheduled'].includes(outcome)) return 'That date is in the future, so it can only be cancelled or rescheduled.';
+      if (!old && !adding && !outcome) return 'Pick how the call went. To put a future call on the calendar, use “Add a call” on Today.';
+      if (revenue == null || cash == null) return 'Deal value and cash must be numbers of 0 or more.';
+      if (nextDate && nextDate < get('date')) return 'The new date can’t be before this call.';
+      const moved = ['Rescheduled', '2nd Call'].includes(outcome), plan = closed ? get('plan') : '';
+      const next = {
+        ...c, id: c.id || newId(), offer: offerId, bookedOn: c.bookedOn || (get('date') < today() ? get('date') : today()), outcome, revenue, plan, pitched: closed || (f.has('pitched') && ['No Close', 'Disqualified', '2nd Call'].includes(outcome)),
+        payments: [...(cash ? [{ date: get('date'), amount: cash, kind: plan === 'deposit' ? 'deposit' : 'new', atCall: true }] : []), ...c.payments.filter((p) => !p.atCall)],
+      };
+      for (const k of ['prospect', 'email', 'phone', 'date', 'time', 'closer', 'setter', 'type', 'funnel']) next[k] = get(k);
+      let list = old ? db.calls.map((x) => (x.id === id ? next : x)) : [...db.calls, next];
+      if (c.nextId && !moved) { list = list.filter((x) => x.id !== c.nextId || x.outcome); delete next.nextId; delete next.movedTo; }
+      if (moved && nextDate) {
+        const again = outcome === 'Rescheduled';
+        next.nextId = newId(); next.movedTo = { date: nextDate, time: get('nextTime') };
+        list.push({ id: next.nextId, offer: offerId, prospect: next.prospect, email: next.email, phone: next.phone, closer: next.closer, setter: next.setter, funnel: next.funnel, type: again ? next.type : 'second', date: nextDate, time: get('nextTime'), bookedOn: again ? next.bookedOn : next.date, outcome: null, pitched: false, revenue: 0, plan: '', payments: [], ...(again ? { movedFrom: next.id } : {}) });
+      }
+      if (!put('calls', list)) return 'Not saved.';
+    }, old ? `<button type="button" class="danger" data-act="delcall" data-id="${esc(id)}">Delete call</button>` : '');
+    showWhen(c.outcome || '');
+  }
+  const showWhen = (v) => $$('[data-when]', dialog).forEach((el) => { el.hidden = !el.dataset.when.split(',').includes(v); });
+  CHANGE.outcome = showWhen;
+  ACT.call = (d) => callForm(d.offer, d.id);
+  ACT.addcall = (d) => callForm(d.offer, null, { adding: true, date: d.date });
+  ACT.delcall = (d) => {
+    if (confirm('Delete this call and its payments? This can’t be undone.') && put('calls', db.calls.filter((c) => c.id !== d.id))) { dialog.close(); render(); }
+  };
+
+  // ---------- today ----------
+  let dayShown = null, person = '', killOpen = false;
+  clientPages.today = (o) => {
+    const t = today(), d = dayShown || t, s = cfg(o.id), mine = (c) => !person || c.closer === person || c.setter === person;
+    if (person && !o.team.some((p) => p.name === person)) person = '';
+    const list = callsFor(o.id).filter((c) => c.date === d && mine(c)).sort(byTime), off = (c) => ['Cancelled', 'Rescheduled'].includes(c.outcome), live = list.filter((c) => !off(c));
+    const groups = [['setter', names(o, 'setter')], ['closer', names(o, 'closer')], ['call', null]].filter(([g]) => s.checks[g].length);
+    const head = ([g, who]) => `<th colspan="${s.checks[g].length}" class="g ${g}">${g === 'call' ? 'Call' : `${g === 'setter' ? 'Setter' : 'Closer'}${who.length === 1 ? ' · ' + esc(who[0]) : ''}`}</th>`;
+    const tick = (c, g, l) => { const on = !!c.checks?.[`${g}:${l}`]; return `<td class="c"><button class="tick ${g}" data-act="tick" data-id="${esc(c.id)}" data-k="${esc(`${g}:${l}`)}" aria-pressed="${on}" aria-label="${esc(l)} for ${esc(c.prospect)}">${on ? '✓' : ''}</button></td>`; };
+    const cols = groups.reduce((n, [g]) => n + s.checks[g].length, 0);
+    const row = (c) => `<tr class="${off(c) ? 'off' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
+      ${off(c) ? `<td colspan="${cols}"></td>` : groups.map(([g]) => s.checks[g].map((l) => tick(c, g, l)).join('')).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
+    const leads = db.leads.filter((l) => l.offer === o.id && !l.called), kill = s.kill[d] || [];
+    const rep = (p) => {
+      const own = callsFor(o.id).filter((c) => c.date === d && !off(c) && c[p.role] === p.name), want = own.length * s.checks[p.role].length;
+      const got = own.reduce((n, c) => n + s.checks[p.role].filter((l) => c.checks?.[`${p.role}:${l}`]).length, 0);
+      const manual = M[p.role.toUpperCase()].filter((x) => x.manual), typed = manual.filter((x) => db.entries[`${o.id}|${p.name}|${d}|${x.k}`] != null).length, done = db.ended[`${d}|${o.id}|${p.name}`];
+      return `<tr><td>${esc(p.name)}</td><td class="l">${p.role === 'closer' ? 'Closer' : 'Setter'}</td><td class="l num">${own.length}</td><td class="l num ${want ? (got < want ? 'neg' : 'pos') : ''}">${want ? `${got} of ${want}` : '—'}</td><td class="l num">${manual.length ? `${typed} of ${manual.length}` : '—'}</td><td>${d > t ? '—' : `<button class="pill ${done ? 'ok' : 'line'}" data-act="endday" data-k="${esc(`${d}|${o.id}|${p.name}`)}" aria-label="${done ? 'Reopen' : 'End'} day for ${esc(p.name)}">${done ? 'Day ended' : 'End day'}</button>`}</td></tr>`;
+    };
+    page(`<h1 class="title">Today</h1><div class="row head bar"><div class="tools"><button class="arrow box1" data-act="day" data-n="-1" aria-label="Previous day">${icon('left')}</button><button class="dayname" data-act="day" data-n="0" title="Back to today">${d === t ? 'Today' : day(d, longDay)}</button><button class="arrow box1" data-act="day" data-n="1" aria-label="Next day">${icon('right')}</button>
+        <select class="pill chip" data-change="person" aria-label="Show calls for"><option value="">Everyone</option>${options(o.team.map((p) => p.name), person)}</select>
+        <button class="pill chip" data-act="kill" aria-expanded="${killOpen}">${icon('target')}Daily Kill List${kill.length ? ` <em>${kill.filter((k) => k.done).length}/${kill.length}</em>` : ''}</button></div><button class="quiet" data-act="editchecks" data-offer="${o.id}">Edit checklist</button></div>
+      ${killOpen ? `<section class="card pad mb"><h2 class="blue">Daily Kill List</h2>${kill.map((k, i) => `<div class="task"><label><input type="checkbox" data-change="killdone" data-offer="${o.id}" data-day="${d}" data-i="${i}" ${k.done ? 'checked' : ''}><span class="${k.done ? 'struck' : ''}">${esc(k.text)}</span></label><button class="quiet" data-act="killdel" data-offer="${o.id}" data-day="${d}" data-i="${i}" aria-label="Remove ${esc(k.text)}">Remove</button></div>`).join('')}<form class="inline" data-form="kill" data-offer="${o.id}" data-day="${d}"><input name="text" placeholder="What has to get done?" aria-label="New task" maxlength="200"><button class="pill main">Add</button></form></section>` : ''}
+      <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time</th><th class="l">Prospect</th>${groups.map(([g]) => s.checks[g].map((l) => `<th class="c">${esc(l)}</th>`).join('')).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
+        <div class="row under"><span class="mute">${live.length} ${live.length === 1 ? 'call' : 'calls'}${list.length - live.length ? ` · ${list.length - live.length} cancelled or rescheduled` : ''}</span><button class="quiet" data-act="addcall" data-offer="${o.id}" data-date="${d}">+ Add a call</button></div></section>
+      <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every lead has been called'}</h2><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></div>
+        ${leads.map((l) => `<div class="lead"><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span><button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Called</button></div>`).join('')}</section>
+      <section class="card scroll"><h2 class="blue inset">Team · ${d === t ? 'Today' : day(d)}</h2>${o.team.length ? `<table><thead><tr><th>Rep</th><th class="l">Seat</th><th class="l">Calls</th><th class="l">Assets sent</th><th class="l">Numbers</th><th>Day</th></tr></thead><tbody>${o.team.filter((p) => !person || p.name === person).map(rep).join('')}</tbody></table>` : `<p class="empty">Nobody on the team yet. <a class="blue" href="#/offers/${o.id}/team">Add someone</a></p>`}</section>`);
+  };
+  ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
+  CHANGE.person = (v) => { person = v; render(); };
+  ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !c.checks?.[d.k] } }); render(); };
+  ACT.endday = (d) => { put('ended', { ...db.ended, [d.k]: !db.ended[d.k] }); render(); };
+  ACT.kill = () => { killOpen = !killOpen; render(); };
+  const setKill = (d, fn) => { const s = cfg(d.offer); setCfg(d.offer, { kill: { ...s.kill, [d.day]: fn(s.kill[d.day] || []) } }); render(); };
+  FORMS.kill = (f, d) => { const text = f.get('text').trim(); if (text) { setKill(d, (l) => [...l, { text, done: false }]); $('[data-form=kill] input')?.focus(); } };
+  CHANGE.killdone = (v, d, el) => setKill(d, (l) => l.map((k, i) => (i === +d.i ? { ...k, done: el.checked } : k)));
+  ACT.killdel = (d) => setKill(d, (l) => l.filter((k, i) => i !== +d.i));
+  ACT.editchecks = (d) => {
+    const s = cfg(d.offer), area = (k, l) => `<label class="wide">${l}<textarea name="${k}" rows="5">${esc(s.checks[k].join('\n'))}</textarea></label>`;
+    openDialog('Edit checklist', `<p class="mute wide">One step per line. Renaming a step clears its ticks.</p>${area('setter', 'Setter steps')}${area('closer', 'Closer steps')}${area('call', 'Call steps')}`, (f) => { if (!setCfg(d.offer, { checks: { setter: lines(f.get('setter')), closer: lines(f.get('closer')), call: lines(f.get('call')) } })) return 'Not saved.'; });
+  };
+  ACT.addlead = (d) => openDialog('Add a lead', '<label class="wide">Name<input name="name" autofocus></label><label>Phone<input name="phone" type="tel"></label><label>Email<input name="email" type="email"></label>', (f) => {
+    const name = f.get('name').trim();
+    if (!name) return 'Add the lead’s name.';
+    const at = new Intl.DateTimeFormat('en-US', { timeZone: window.PORTAL.reportingTimezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date());
+    if (!put('leads', [...db.leads, { id: newId(), offer: d.offer, name, phone: f.get('phone').trim(), email: f.get('email').trim(), at, called: false }])) return 'Not saved.';
+  });
+  ACT.called = (d) => { put('leads', db.leads.map((l) => (l.id === d.id ? { ...l, called: true } : l))); render(); };
+
+  // ---------- charts ----------
+  const COLORS = { Closed: '#4fae57', 'No Close': '#4a6cf0', Disqualified: '#d9483f', 'No-Show': '#e39a1b', Cancelled: '#9b4fe0', Rescheduled: '#8a93ab', '2nd Call': '#3ba3bd' };
+  const PEOPLE = ['#4a6cf0', '#3ba3bd', '#9b4fe0', '#e39a1b', '#4fae57', '#d9483f', '#8a93ab'];
+  function donut(parts) {
+    const total = parts.reduce((n, p) => n + p[1], 0);
+    let at = 0;
+    const ring = (c, dash, off = 0) => `<circle cx="84" cy="84" r="70" fill="none" stroke="${c}" stroke-width="22" pathLength="100" stroke-dasharray="${dash}" stroke-dashoffset="${-off}"/>`;
+    const arcs = total ? parts.map(([, n, c]) => { const w = n / total * 100, a = n ? ring(c, `${w} ${100 - w}`, at) : ''; at += w; return a; }).join('') : ring('var(--line)', '1 1.5');
+    return `<div class="donut"><svg viewBox="0 0 168 168" width="168" height="168" aria-hidden="true"><g transform="rotate(-90 84 84)">${arcs}</g><text x="84" y="${total ? 92 : 89}" text-anchor="middle" class="${total ? 'n' : ''}">${total || 'No data'}</text></svg><ul>${parts.map(([l, n, c]) => `<li><i class="dot" style="background:${c}"></i>${esc(l)} <span class="mute num">(${n})</span></li>`).join('')}</ul></div>`;
+  }
+  const outcomes = (st) => donut(C.OUTCOMES.map((x) => [x, st.outcomes[x], COLORS[x]]));
+  const box = (title, sub, body, side = '') => `<section class="card"><div class="row cardhead"><div><h3 class="blue">${title}</h3>${sub ? `<p class="mute">${sub}</p>` : ''}</div>${side}</div><div class="cardbody">${body}</div></section>`;
+
+  // ---------- dashboard ----------
+  let filter = {}, outcomeSetter = '';
+  const filterSelect = (key, label, list) => `<select class="pill chip" data-change="filter" data-k="${key}" aria-label="${label}"><option value="">${label}</option>${options(list, filter[key])}</select>`;
+  const people = (o, role) => [...new Set([...names(o, role), ...callsFor(o.id).map((c) => c[role]).filter(Boolean)])];
+  const filtered = (o) => callsFor(o.id).filter((c) => Object.entries(filter).every(([k, v]) => !v || c[k] === v));
+  const commission = (o, name) => o.team.find((p) => p.name === name)?.rate || 0;
+  clientPages.dashboard = (o) => {
+    const r = A.range(), list = filtered(o), s = C.stats(list, r.from, r.to), per = (a, b) => usdShort(Math.round((b ? a / b : 0) * 100) / 100), rate = (a, b) => pct(b ? a / b : null);
+    const big = (l, v, n) => `<div><h3>${l}</h3><div class="big num">${v}</div><p class="mute">${n}</p></div>`;
+    const rows = (title, items) => `<section class="card pad"><h2 class="blue">${title}</h2>${items.map(([l, n, v]) => `<div class="metric"><div>${l}<p class="mute">${n}</p></div><b class="num">${v}</b></div>`).join('')}</section>`;
+    const deals = (role, colors) => { const all = people(o, role).map((p, i) => [p, C.stats(list.filter((c) => c[role] === p), r.from, r.to).deals, colors[i % colors.length]]); return donut(all.length ? all : [['Nobody yet', 0, 'var(--line)']]); };
+    const pay = (role) => {
+      const all = people(o, role).map((p) => { const cash = C.stats(list.filter((c) => c[role] === p), r.from, r.to).cash; return { p, cash, rate: commission(o, p), due: cash * commission(o, p) / 100 }; }), top = Math.max(1, ...all.map((x) => x.due));
+      return all.map((x) => `<div class="paybar"><span>${esc(x.p)}</span><div class="track"><i style="width:${x.due / top * 100}%"></i></div><div class="num">${usd(x.due)}<p class="mute">${x.rate}% of ${usdShort(x.cash)}</p></div></div>`).join('') || `<p class="mute">Nobody in this seat yet.</p>`;
+    };
+    const b = C.buckets(list, r.from, r.to, C.span(r.from, r.to) > 120 ? 'Monthly' : C.span(r.from, r.to) > 45 ? 'Weekly' : 'Daily');
+    page(`<h1 class="title">Dashboard</h1><div class="tools bar">${rangeTools()}${filterSelect('funnel', 'Funnel', ['VSL', 'Webinar'])}${filterSelect('outcome', 'Call Outcome', C.OUTCOMES)}${filterSelect('closer', 'Closer', people(o, 'closer'))}${filterSelect('setter', 'Setter', people(o, 'setter'))}<button class="quiet" data-act="resetfilter">Reset</button></div>
+      <section class="card four">${big('Total Cash Collected', usdShort(s.cash), 'Sum of payments this period')}${big('AOV', per(s.revenue, s.deals), 'Average deal size')}${big('Close Rate on Pitched', rate(s.deals, s.pitched), 'Closed ÷ offers made')}${big('Show Rate', pct(s.showRate), 'First calls shown ÷ first calls logged')}</section>
+      <div class="three">${rows('Cash', [['New Cash Collected (from closes)', 'Cash from newly closed deals', usdShort(s.newCash)], ['Remainder Cash Collected', 'Remaining balance payments', usdShort(s.remainder)], ['Cash Collected from Deposits', 'Deposit payments collected', usdShort(s.deposits)], ['Cash per Live Call', 'Cash ÷ calls attended', per(s.cash, s.shown)], ['Cash per Booking', 'Cash ÷ calls booked', per(s.cash, s.booked)], ['Refunds', 'Money sent back, not taken off cash above', usdShort(s.refunds)], ['Total Revenue', 'Total contract value', usdShort(s.revenue)]])}
+        ${rows('Rates', [['One-Call Close Rate', 'Closed on call 1 ÷ first calls shown', rate(s.closedFirst, s.firstShown)], ['Two-Call Close Rate', 'Closed on call 2 ÷ 2nd calls shown', rate(s.closedSecond, s.secondShown)], ['Offer Rate', 'Offers made ÷ calls shown', rate(s.pitched, s.shown)], ['2nd Call Booking Rate', '2nd calls booked ÷ first calls shown', rate(s.secondBooked, s.firstShown)], ['2nd Call Show Rate', '2nd calls shown ÷ 2nd calls logged', rate(s.secondShown, s.secondDone)], ['DQ Rate (per live call)', 'Disqualified ÷ live calls', rate(s.dq, s.shown)]])}
+        ${rows('Calls and deals', [['Offers Made', 'Calls the price went in front of', s.pitched], ['Deals', 'Closed-won deals', s.deals], ['Calls Booked', 'Booked in this period', s.booked], ['Calls Showed', 'Calls that were live', s.shown], ['Calls Cancelled', 'Booked calls that were cancelled', s.cancelled], ['Calls Rescheduled', 'Booked calls that were moved', s.rescheduled], ['Calls No-Showed', 'Booked but didn’t show', s.noShow], ['Disqualified Calls', 'Disqualified on the call', s.dq]])}</div>
+      <h2 class="part">Team performance</h2><div class="halves">
+        ${box('Call outcomes', 'Booked calls by result', outcomes(C.stats(list.filter((c) => !outcomeSetter || c.setter === outcomeSetter), r.from, r.to)), `<select class="pill chip" data-change="osetter" aria-label="Setter for call outcomes"><option value="">All Setters</option>${options(people(o, 'setter'), outcomeSetter)}</select>`)}
+        ${box('Cash collected over time', 'Payment totals for the selected period', s.cash ? '<div class="chart" data-label="Cash collected over the selected period"></div>' : '<p class="nodata">No data</p>')}
+        ${box('Deals Closed', 'Closed-won deals by closer', deals('closer', PEOPLE))}${box('Deals Set', 'Closed-won deals by the setter who booked them', deals('setter', PEOPLE))}</div>
+      <h2 class="part">Commission tracking</h2>${box('Closers', 'Commission on cash collected from their closed deals', pay('closer'))}<div class="gapy"></div>${box('DM Setters & Dialers', 'Commission on cash collected from calls they booked', pay('setter'))}
+      <p class="mute note2">Set each person’s commission % on the <a class="blue" href="#/offers/${o.id}/team">Team page</a>.</p>`);
+    if (s.cash) lineChart($('.chart'), { series: [{ values: b.map((x) => x.cash), color: 'var(--blue)', fill: true }], count: b.length, height: 200, axis: money, ticks: spread(b.length, 5).map((i) => [i, day(b[i].start)]), tip: (i) => `${b[i].start === b[i].end ? day(b[i].start) : rangeText(b[i].start, b[i].end)}<br>${usd(b[i].cash)}` });
+  };
+  CHANGE.filter = (v, d) => { filter[d.k] = v; render(); };
+  CHANGE.osetter = (v) => { outcomeSetter = v; render(); };
+  ACT.resetfilter = () => { filter = {}; outcomeSetter = ''; CHANGE.preset('Last 3 months'); };
+
+  // ---------- logged calls ----------
+  let sheet = false;
+  const search = (label) => `<label class="search">${icon('search')}<input type="search" data-search placeholder="${label}" aria-label="${label}"></label>`;
+  document.addEventListener('input', (e) => {
+    if (!('search' in e.target.dataset)) return;
+    const q = e.target.value.trim().toLowerCase(), rows = $$('[data-text]');
+    rows.forEach((el) => { el.hidden = !el.dataset.text.includes(q); });
+    const miss = $('.miss'); if (miss) miss.hidden = !rows.length || rows.some((el) => !el.hidden);
+  });
+  const textOf = (c) => esc([c.prospect, c.email, c.phone, c.closer, c.setter].join(' ').toLowerCase());
+  const logged = (o) => { const r = A.range(); return filtered(o).filter((c) => c.outcome && c.date >= r.from && c.date <= r.to).sort((a, b) => byTime(b, a)); };
+  const COLS = [['Date', (c) => c.date], ['Time', (c) => c.time], ['Prospect', (c) => c.prospect], ['Email', (c) => c.email], ['Phone', (c) => c.phone], ['Closer', (c) => c.closer], ['Setter', (c) => c.setter], ['Call', (c) => (c.type === 'first' ? 'First call' : '2nd call')], ['Funnel', (c) => c.funnel], ['Outcome', (c) => c.outcome], ['Offer made', (c) => (c.pitched ? 'Yes' : 'No')], ['Revenue', (c) => c.revenue], ['Cash to date', (c) => C.paid(c)]];
+  clientPages.calls = (o) => {
+    const list = logged(o), edit = (c) => `<td><button class="quiet" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}" aria-label="Edit call with ${esc(c.prospect)}">Edit</button></td>`;
+    const table = sheet ? `<table class="grid"><thead><tr>${COLS.map((c) => `<th class="l">${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}">${COLS.map((x) => `<td class="l num">${esc(x[1](c))}</td>`).join('')}${edit(c)}</tr>`).join('')}</tbody></table>`
+      : `<table><thead><tr><th>Prospect</th><th class="l">Date</th><th class="l">Closer</th><th class="l">Setter</th><th class="l">Call</th><th class="l">Outcome</th><th>Revenue</th><th>Cash to date</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}"><td><b>${esc(c.prospect)}</b></td><td class="l">${day(c.date)}</td><td class="l">${esc(c.closer || '—')}</td><td class="l">${esc(c.setter || '—')}</td><td class="l">${c.type === 'first' ? 'First call' : '2nd call'}</td><td class="l"><i class="dot" style="background:${COLORS[c.outcome]}"></i>${c.outcome}</td><td class="num">${usdShort(c.revenue)}</td><td class="num">${usdShort(C.paid(c))}</td>${edit(c)}</tr>`).join('')}</tbody></table>`;
+    page(`<div class="row head"><h1 class="title">Logged calls</h1><div class="tools"><div class="seg"><button data-act="sheet" data-k="" aria-pressed="${!sheet}">List</button><button data-act="sheet" data-k="1" aria-pressed="${sheet}">Spreadsheet</button></div><button class="pill line" data-act="csv" data-offer="${o.id}" ${list.length ? '' : 'disabled'}>${icon('down')}Export CSV</button></div></div>
+      <div class="tools bar">${rangeTools()}${filterSelect('closer', 'Closer', people(o, 'closer'))}${filterSelect('outcome', 'Outcome', C.OUTCOMES)}${search('Search a client, rep, email or phone')}<button class="quiet" data-act="resetfilter">Reset</button></div>
+      ${list.length ? `<section class="card scroll">${table}<p class="empty miss" hidden>No calls match that search.</p></section>` : `<p class="empty">Nothing logged for these dates and filters. <button class="blue" data-act="call" data-offer="${o.id}">Log a call</button></p>`}`);
+  };
+  ACT.sheet = (d) => { sheet = !!d.k; render(); };
+  ACT.csv = (d) => download(`${d.offer}-calls.csv`, [COLS.map((c) => c[0]), ...logged(clientOf(d.offer)).map((c) => COLS.map((x) => x[1](c)))]);
+
+  // ---------- payment links ----------
+  let provider = 'Whop';
+  clientPages.payments = (o) => {
+    const s = cfg(o.id), p = s.pay[provider], edit = A.editing === 'payments', alt = p.alt != null;
+    const cell = (r, k, i) => edit ? `<input name="${k}${i}" value="${esc(r[k])}" placeholder="Paste the link" aria-label="${k === 'full' ? 'Pay in full' : 'ClarityPay Gold'} link for ${usdShort(r.keep)}">` : safeUrl(r[k]) ? `<button type="button" class="pill line sm" data-act="copy" data-text="${esc(r[k])}">Copy link</button> <a href="${esc(safeUrl(r[k]))}" target="_blank" rel="noopener" aria-label="Open link">${icon('out')}</a>` : '<em class="mute">No link yet</em>';
+    const row = (r, i) => `<tr><td>${edit ? `<input name="keep${i}" class="short" inputmode="decimal" value="${r.keep}" aria-label="We keep">` : `<b class="num">${usdShort(r.keep)}</b>`}</td><td class="l"><div class="price"><span class="num">${usdShort(M.charge(r.keep, p.full))}</span>${cell(r, 'full', i)}</div></td>${alt ? `<td class="l"><div class="price"><span class="num">${usdShort(M.charge(r.keep, p.alt))}</span>${cell(r, 'alt', i)}</div></td>` : ''}${edit ? `<td><button type="button" class="quiet" data-act="payrow" data-offer="${o.id}" data-i="${i}">Remove</button></td>` : ''}</tr>`;
+    const formula = (l, f) => `${l}: ${f ? `(keep + $0.30) ÷ ${num(1 - f / 100, 3)}` : 'no fee set'}`;
+    page(`<form class="card pad narrow" data-form="payments" data-offer="${o.id}"><div class="row"><h1 class="title">Payment Links</h1><div class="tools">${edit ? '<button type="button" class="pill line" data-act="stopedit">Cancel</button><button class="pill main">Save</button>' : '<button type="button" class="pill main" data-act="edit" data-k="payments">Edit</button>'}</div></div>
+      <div class="tools bar">${Object.keys(s.pay).map((k) => `<button type="button" class="pill ${k === provider ? 'chip' : 'line'}" data-act="provider" data-k="${k}" aria-pressed="${k === provider}" ${edit && k !== provider ? 'disabled' : ''}>${k} <em>${s.pay[k].rows.length}</em></button>`).join('')}${edit ? `<button type="button" class="quiet" data-act="payrow" data-offer="${o.id}">+ New row</button>` : ''}</div>
+      ${edit ? `<div class="tools bar"><label class="mute">Pay in full fee % <input class="short" name="fee" inputmode="decimal" value="${p.full}"></label>${alt ? `<label class="mute">ClarityPay Gold fee % <input class="short" name="altfee" inputmode="decimal" value="${p.alt}"></label>` : ''}</div>` : ''}
+      ${p.rows.length ? `<div class="scroll frame"><table><thead><tr><th>We keep</th><th class="l">${alt ? 'Pay in full or Splitit' : 'Pay in full'}</th>${alt ? '<th class="l">ClarityPay Gold</th>' : ''}${edit ? '<th></th>' : ''}</tr></thead><tbody>${p.rows.map(row).join('')}</tbody></table><p class="mute under">${formula(alt ? 'Pay in full or Splitit' : 'Pay in full', p.full)}${alt ? ' · ' + formula('ClarityPay Gold', p.alt) : ''} · rounded up to the next $50</p></div>` : `<p class="empty">No ${provider} prices yet. Click Edit, then New row.</p>`}
+      <div class="callout"><b>BNPL & Financing Playbook</b><p class="mute">Every financing option on the checkout: where it works, what it tops out at, and what it costs the buyer.</p>${edit ? `<input name="bnpl" value="${esc(s.bnpl)}" placeholder="Paste the doc link" aria-label="BNPL playbook link">` : safeUrl(s.bnpl) ? `<a class="blue" href="${esc(safeUrl(s.bnpl))}" target="_blank" rel="noopener">Open →</a>` : none}</div></form>`);
+  };
+  // Reads the open form back, or returns a message when something in it is wrong.
+  function readPay(id) {
+    const f = new FormData($('[data-form=payments]')), s = cfg(id), p = s.pay[provider], fee = amount(f.get('fee')), alt = p.alt == null ? null : amount(f.get('altfee'));
+    const rows = p.rows.map((r, i) => ({ keep: amount(f.get('keep' + i)), full: f.get('full' + i).trim(), alt: (f.get('alt' + i) || '').trim() })), bnpl = f.get('bnpl').trim();
+    if (fee == null || fee >= 100 || (p.alt != null && (alt == null || alt >= 100))) return 'Fees must be between 0 and 100.';
+    if (rows.some((r) => !r.keep)) return 'Every row needs an amount above 0.';
+    if ([bnpl, ...rows.flatMap((r) => [r.full, r.alt])].some((u) => u && !safeUrl(u))) return 'Links must start with https://';
+    return { bnpl, pay: { ...s.pay, [provider]: { full: fee, alt, rows } } };
+  }
+  FORMS.payments = (f, d) => {
+    const got = readPay(d.offer);
+    if (typeof got === 'string') return alert(got);
+    got.pay[provider].rows.sort((a, b) => a.keep - b.keep);
+    if (setCfg(d.offer, got)) { A.editing = null; render(); }
+  };
+  ACT.payrow = (d) => {
+    const got = readPay(d.offer);
+    if (typeof got === 'string') return alert(got);
+    const rows = got.pay[provider].rows;
+    if (d.i == null) rows.push({ keep: (rows.at(-1)?.keep || 500) + 500, full: '', alt: '' }); else rows.splice(+d.i, 1);
+    setCfg(d.offer, got); render();
+  };
+  ACT.provider = (d) => { provider = d.k; render(); };
+  ACT.edit = (d) => { A.editing = d.k; render(); };
+  ACT.stopedit = () => { A.editing = null; render(); };
+  ACT.copy = (d, el) => copy(d.text, el);
+
+  // ---------- client assets ----------
+  const ASSETS = [
+    ['', ['Sales Assets Library', 'YouTube', 'Instagram', 'Landing Page', 'Confirmation Page', 'Pitch Deck', 'Ads Library']],
+    ['Login', ['Gmail Login', 'Instagram Login', 'Skool Login'], true],
+    ['Offer', ['Offer Doc (Simplified)', 'Offer Doc (Internal)', 'ICP Doc', 'Messaging Doc', 'USP Doc', 'Sales Call Insights']],
+    ['Creator research', ['Creator Research Doc']],
+  ];
+  const linkName = (u) => { const h = new URL(u).hostname.replace(/^www\./, ''); return { 'drive.google.com': 'Google Drive', 'docs.google.com': 'Google Doc', 'loom.com': 'Watch on Loom' }[h] || h; };
+  const chips = (v) => v.split(/\s+/).filter(safeUrl).map((u) => `<a class="pill" href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${icon(u.includes('drive.google') ? 'folder' : u.includes('loom.com') ? 'video' : 'doc')}${esc(linkName(u))}${icon('out')}</a>`).join(' ');
+  const copyBtn = (t) => `<button type="button" class="pill line sm" data-act="copy" data-text="${esc(t)}">Copy</button>`;
+  clientPages.assets = (o) => {
+    const a = cfg(o.id).assets, edit = A.editing === 'assets';
+    const field = (l, login) => {
+      const v = a[l] || '', [user = '', pass = ''] = login ? v || [] : [];
+      if (edit) return login ? `<input name="${esc(l)}|u" value="${esc(user)}" placeholder="Email or username" aria-label="${esc(l)} username" autocomplete="off"><input name="${esc(l)}|p" type="password" value="${esc(pass)}" placeholder="Password" aria-label="${esc(l)} password" autocomplete="new-password">` : `<input name="${esc(l)}" value="${esc(v)}" placeholder="Paste a link. Put a space between two." aria-label="${esc(l)}">`;
+      if (login) return user || pass ? `${user ? esc(user) + ' ' + copyBtn(user) : ''} ${pass ? `<span>••••••••</span> ${copyBtn(pass)}` : ''}` : none;
+      return chips(v) || none;
+    };
+    page(`<form class="card pad narrow" data-form="assets" data-offer="${o.id}"><div class="row"><h1 class="title">Client Assets</h1><div class="tools">${edit ? '<button type="button" class="pill line" data-act="stopedit">Cancel</button><button class="pill main">Save</button>' : '<button type="button" class="pill main" data-act="edit" data-k="assets">Edit</button>'}</div></div>
+      <div class="asset"><span>Offer Name</span><div>${esc(o.name)} ${copyBtn(o.name)}</div></div>
+      ${ASSETS.map(([g, list, login]) => `${g ? `<h2 class="group">${g}</h2>` : ''}${login && edit ? '<p class="mute">Saved as plain text in this browser. Keep important passwords in a password manager.</p>' : ''}${list.map((l) => `<div class="asset"><span>${l}</span><div>${field(l, login)}</div></div>`).join('')}`).join('')}</form>`);
+  };
+  FORMS.assets = (f, d) => {
+    const out = {};
+    for (const [, list, login] of ASSETS) for (const l of list) {
+      if (login) { const u = f.get(l + '|u').trim(), p = f.get(l + '|p'); if (u || p) out[l] = [u, p]; continue; }
+      const v = f.get(l).trim();
+      if (v && !v.split(/\s+/).every(safeUrl)) return alert(`${l}: links must start with https://`);
+      if (v) out[l] = v;
+    }
+    if (setCfg(d.offer, { assets: out })) { A.editing = null; render(); }
+  };
+
+  // ---------- rep hub ----------
+  const HUB = [['Onboarding', ['Start Here', 'Standards', 'Portal Tracking & CRM']], ['Sales SOPs', ['Setter SOPs', 'Closer SOPs']]];
+  const START = `! We set a high bar here. This hub exists so there's zero excuse for not knowing something. If it applies to your role, it's in here. Own it.
+Everything you need to operate at a high level here lives in this hub.
+Expectations, how everything works day to day, and every tool, login, and asset you'll ever need to do your job.
+Read it all before you're considered onboarded.
+# Then work through it in this order
+1. Watch the Standards video. This breaks down exactly how you're expected to perform and the mental frame you operate with here. Non negotiables live in this tab. Watch it before you touch anything else.
+2. Watch Portal Tracking & CRM. How we run the CRM and how your numbers get tracked in here. You'll be in this daily, so know it before your first lead.
+3. Go through Client Assets. Everything about the offer lives here: social handles, landing page, confirmation page, logins for every tool, and the research doc you're required to fill out.
+4. Setters go to Setter SOPs. Closers go to Closer SOPs. Your daily process, responsibilities, and scripts. Mandatory, not reference material.
+5. Read Payment Links. Every payment link and how financing works. Do not get to a closing conversation without knowing this tab.
+> Fill out the Creator Research Doc in "Client Assets" ASAP`;
+  let hubPage = 'Start Here';
+  const linkify = (t) => t.split(/(https?:\/\/\S+)/).map((x) => (safeUrl(x) && /^https?:/.test(x) ? `<a class="blue" href="${esc(safeUrl(x))}" target="_blank" rel="noopener">${esc(x)}</a>` : esc(x))).join('');
+  const prose = (t) => lines(t).map((l) => (l.startsWith('# ') ? `<h2 class="group">${esc(l.slice(2))}</h2>` : /^[!>] /.test(l) ? `<p class="note3 ${l[0] === '!' ? 'red' : 'green'}">${linkify(l.slice(2))}</p>` : `<p>${linkify(l)}</p>`)).join('');
+  clientPages.hub = (o) => {
+    const text = cfg(o.id).hub[hubPage] ?? (hubPage === 'Start Here' ? START : ''), edit = A.editing === 'hub';
+    page(`<div class="hub"><nav class="card" aria-label="Rep Hub pages">${HUB.map(([g, list]) => `<h2>${g}</h2>${list.map((l) => `<button data-act="hubpage" data-k="${esc(l)}" ${l === hubPage ? 'class="on" aria-current="page"' : ''}>${esc(l)}</button>`).join('')}`).join('')}</nav>
+      <form class="card pad" data-form="hub" data-offer="${o.id}"><div class="row"><h1 class="title">${esc(hubPage)}</h1><div class="tools">${edit ? '<button type="button" class="pill line" data-act="stopedit">Cancel</button><button class="pill main">Save</button>' : '<button type="button" class="pill main" data-act="edit" data-k="hub">Edit</button>'}</div></div>
+      ${edit ? `<p class="mute">Start a line with # for a heading, ! for a red note or &gt; for a green note. Links become clickable.</p><textarea name="text" rows="22" aria-label="Page text">${esc(text)}</textarea>` : `<div class="prose">${prose(text) || none}</div>`}</form></div>`);
+  };
+  ACT.hubpage = (d) => { if (A.editing && !confirm('Leave without saving?')) return; A.editing = null; hubPage = d.k; render(); };
+  FORMS.hub = (f, d) => { if (setCfg(d.offer, { hub: { ...cfg(d.offer).hub, [hubPage]: f.get('text').trim() } })) { A.editing = null; render(); } };
+
+  // ---------- handoffs ----------
+  clientPages.handoffs = (o) => {
+    const t = today(), end = C.addDays(t, 14), list = callsFor(o.id).filter((c) => !c.outcome && c.date >= t && c.date <= end).sort(byTime), q = cfg(o.id).questions, sent = list.filter((c) => c.handoff?.sent).length;
+    const state = (c) => (c.handoff?.sent ? ['green', 'Sent to the closer'] : c.handoff ? ['amber', 'Written, not sent yet'] : ['grey', 'Waiting for the setter']);
+    page(`<div class="narrow mid"><h1 class="title">Handoffs</h1><section class="card pad mb"><div class="row"><h2>Booked calls</h2><span class="mute">Next two weeks · ${sent} of ${list.length} sent</span></div>
+      ${list.map((c) => { const [dot, l] = state(c); return `<div class="hand"><span class="mute num">${day(c.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.time ? ' · ' + clock(c.time) : ''}</span><b>${esc(c.prospect)}</b><span><i class="dot ${dot}"></i>${l}</span><span class="tools">${c.handoff ? `<button class="quiet" data-act="sendhand" data-id="${esc(c.id)}">${c.handoff.sent ? 'Copy again' : 'Copy and mark sent'}</button>` : ''}<button class="quiet" data-act="hand" data-id="${esc(c.id)}">${c.handoff ? 'Edit' : 'Write it'}</button></span></div>`; }).join('') || `<p class="empty">No calls booked in the next two weeks. Add one on <a class="blue" href="#/offers/${o.id}/today">Today</a>.</p>`}</section>
+      <section class="card pad row"><h2>Handoff form <span class="mute">${q.length} questions</span></h2><button class="pill line" data-act="questions" data-offer="${o.id}">Edit</button></section>
+      <p class="mute note2">Copying puts the handoff on your clipboard, ready to paste into Slack. Writing and sending them automatically needs Close and Slack connected.</p></div>`);
+  };
+  ACT.hand = (d) => {
+    const c = db.calls.find((x) => x.id === d.id), q = cfg(c.offer).questions;
+    openDialog(`Handoff: ${c.prospect}`, q.map((x, i) => `<label class="wide">${esc(x)}<textarea name="q${i}" rows="2" ${i ? '' : 'autofocus'}>${esc(c.handoff?.answers[x] || '')}</textarea></label>`).join(''), (f) => {
+      const answers = Object.fromEntries(q.map((x, i) => [x, f.get('q' + i).trim()]).filter((x) => x[1]));
+      if (!Object.keys(answers).length) return 'Answer at least one question.';
+      if (!saveCall({ ...c, handoff: { answers, sent: false } })) return 'Not saved.';
+    });
+  };
+  ACT.sendhand = async (d, el) => {
+    const c = db.calls.find((x) => x.id === d.id);
+    await copy([`Handoff: ${c.prospect}`, `${day(c.date, longDay)}${c.time ? ' at ' + clock(c.time) : ''}${c.closer ? ' with ' + c.closer : ''}`, c.phone, c.email, '', ...Object.entries(c.handoff.answers).map(([q, a]) => `${q}\n${a}\n`)].filter((x) => x != null).join('\n'), el);
+    saveCall({ ...c, handoff: { ...c.handoff, sent: true } }); render();
+  };
+  ACT.questions = (d) => openDialog('Handoff form', `<label class="wide">One question per line<textarea name="q" rows="14">${esc(cfg(d.offer).questions.join('\n'))}</textarea></label>`, (f) => { const q = lines(f.get('q')); if (!q.length) return 'Keep at least one question.'; if (!setCfg(d.offer, { questions: q })) return 'Not saved.'; });
+
+  // ---------- client tracker ----------
+  let trackTab = 'Active';
+  clientPages.tracker = (o) => {
+    const t = today(), all = callsFor(o.id).filter((c) => c.outcome === 'Closed').sort((a, b) => byTime(b, a)), owed = (c) => Math.max(0, c.revenue - C.paid(c));
+    const over = (c) => !!c.ends && c.ends < t, soon = (c) => !!c.ends && !over(c) && c.ends <= C.addDays(t, 30);
+    const tabs = { Active: (c) => !over(c), 'Renewing soon': soon, Owing: (c) => owed(c) > 0, Ended: over, Everyone: () => true }, count = (k) => all.filter(tabs[k]).length, list = all.filter(tabs[trackTab]);
+    const total = (f) => usdShort(all.reduce((n, c) => n + f(c), 0)), card = (l, v, n) => `<section class="card stat small"><h3>${l}</h3><div class="big num">${v}</div><p class="mute">${n}</p></section>`;
+    page(`<h1 class="title">Client Tracker</h1><div class="stats gapt">${card('Active clients', count('Active'), 'signed and running')}${card('Renewing in 30 days', count('Renewing soon'), count('Renewing soon') ? 'time to talk' : 'nothing due yet')}${card('Cash collected', total(C.paid), 'from every client here, after refunds')}${card('Still owed', total(owed), count('Owing') ? `by ${count('Owing')} ${count('Owing') === 1 ? 'client' : 'clients'}` : 'everyone is paid up')}</div>
+      <div class="row head bar">${search('Search a name, email or phone')}<div class="tools">${Object.keys(tabs).map((k) => `<button class="pill ${k === trackTab ? 'chip' : 'line'}" data-act="track" data-k="${k}" aria-pressed="${k === trackTab}">${k} <em>${count(k)}</em></button>`).join('')}</div></div>
+      ${list.length ? `<section class="card scroll"><table><thead><tr><th>Client</th><th class="l">Signed</th><th class="l">Closer</th><th class="l">Renews or ends</th><th>Deal value</th><th>Paid</th><th>Owed</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}"><td><b>${esc(c.prospect)}</b><br><span class="mute">${esc(c.email || c.phone)}</span></td><td class="l">${day(c.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="l">${esc(c.closer || '—')}</td><td class="l">${c.ends ? day(c.ends, { month: 'short', day: 'numeric', year: 'numeric' }) : '<em class="mute">Not set</em>'}</td><td class="num">${usdShort(c.revenue)}</td><td class="num">${usdShort(C.paid(c))}</td><td class="num ${owed(c) ? 'neg' : ''}">${usdShort(owed(c))}</td><td><button class="pill line" data-act="manage" data-id="${esc(c.id)}" aria-label="Manage ${esc(c.prospect)}">Manage</button></td></tr>`).join('')}</tbody></table><p class="empty miss" hidden>Nobody matches that search.</p></section>` : `<p class="empty">${all.length ? 'Nobody in this list.' : 'No clients yet. Every closed call shows up here.'}</p>`}`);
+  };
+  ACT.track = (d) => { trackTab = d.k; render(); };
+  const KINDS = { new: 'New cash', deposit: 'Deposit', remainder: 'Remaining balance', refund: 'Refund' };
+  ACT.manage = (d) => {
+    const c = db.calls.find((x) => x.id === d.id);
+    openDialog(c.prospect, `<div class="wide">${c.payments.map((p, i) => `<div class="kv"><span>${day(p.date)} · ${KINDS[p.kind]}</span><span><b class="num">${p.kind === 'refund' ? '−' : ''}${usd(p.amount)}</b> ${p.atCall ? '' : `<button type="button" class="quiet" data-act="delpay" data-id="${esc(c.id)}" data-i="${i}">Remove</button>`}</span></div>`).join('') || '<p class="mute">No payments yet.</p>'}</div>
+      <label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label>
+      <label>Add a payment ($)<input name="amount" inputmode="decimal"></label><label>Paid on<input type="date" name="date" value="${today()}" max="${today()}"></label>
+      <label class="wide">Type<select name="kind">${['remainder', 'deposit', 'new', 'refund'].map((k) => `<option value="${k}">${KINDS[k]}</option>`).join('')}</select></label>`, (f) => {
+      const n = amount(f.get('amount')), date = f.get('date');
+      if (n == null) return 'The payment must be a number above 0.';
+      if (n && (!date || date > today())) return 'Pick a payment date up to today.';
+      if (n && f.get('kind') === 'refund' && n > C.paid(c)) return `You can’t refund more than the ${usd(C.paid(c))} they’ve paid.`;
+      if (!saveCall({ ...c, ends: f.get('ends'), payments: n ? [...c.payments, { date, amount: n, kind: f.get('kind') }] : c.payments })) return 'Not saved.';
+    });
+  };
+  ACT.delpay = (d) => { const c = db.calls.find((x) => x.id === d.id); if (confirm('Remove this payment?') && saveCall({ ...c, payments: c.payments.filter((p, i) => i !== +d.i) })) { render(); ACT.manage(d); } };
+
+  // ---------- team ----------
+  const setClient = (id, change) => put('clients', db.clients.map((o) => (o.id === id ? { ...o, ...change } : o)));
+  clientPages.team = (o) => {
+    const last = (p) => callsFor(o.id).filter((c) => c.outcome && c[p.role] === p.name).map((c) => c.date).sort().at(-1);
+    const row = (p, i) => `<tr><td>${esc(p.name)}</td><td class="l"><select class="in" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="role" aria-label="Role for ${esc(p.name)}"><option value="closer">Closer</option><option value="setter" ${p.role === 'setter' ? 'selected' : ''}>Setter</option></select></td><td class="l"><input class="in" type="email" value="${esc(p.email || '')}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="email" placeholder="Email" aria-label="Email for ${esc(p.name)}"></td><td class="l"><input class="in short" inputmode="decimal" value="${p.rate ?? ''}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="rate" placeholder="0" aria-label="Commission percent for ${esc(p.name)}"> %</td><td class="l mute">${last(p) ? day(last(p)) : 'No calls logged yet'}</td><td><button class="quiet" data-act="delmember" data-offer="${o.id}" data-i="${i}" aria-label="Remove ${esc(p.name)}">Remove</button></td></tr>`;
+    page(`<h1 class="title">Team</h1><section class="card pad offerbox mb gapt">${badge(o)}<div><label class="mute">Client name<input class="in" value="${esc(o.name)}" data-change="rename" data-offer="${o.id}" maxlength="60"></label><div class="tools"><label class="quiet file">Upload picture<input type="file" accept="image/png,image/jpeg,image/webp" data-change="logo" data-offer="${o.id}"></label>${o.logo ? `<button class="quiet" data-act="nologo" data-offer="${o.id}">Remove picture</button>` : ''}</div></div></section>
+      <section class="card mb"><div class="cardhead"><h3 class="blue">Team</h3></div><div class="cardbody"><form class="inline" data-form="member" data-offer="${o.id}"><input name="name" placeholder="Add someone to the team" aria-label="Name" maxlength="40"><select name="role" aria-label="Role"><option value="closer">Closer</option><option value="setter">Setter</option></select><button class="pill main">Add</button></form></div>
+      ${o.team.length ? `<div class="scroll"><table><thead><tr><th>Name</th><th class="l">Role</th><th class="l">Email</th><th class="l">Commission</th><th class="l">Last call logged</th><th></th></tr></thead><tbody>${o.team.map(row).join('')}</tbody></table></div>` : ''}</section>
+      <section class="card pad row"><div><h2>Delete this client</h2><p class="mute">Removes ${esc(o.name)} and everything logged for them.</p></div><button class="pill line danger2" data-act="delclient" data-offer="${o.id}">Delete client</button></section>`);
+  };
+  FORMS.member = (f, d) => {
+    const o = clientOf(d.offer), name = f.get('name').trim();
+    if (!name) return;
+    const team = [...o.team, { name, role: f.get('role') }], problem = teamProblem(team);
+    if (problem) return alert(problem);
+    setClient(d.offer, { team }); render(); $('[data-form=member] input').focus();
+  };
+  CHANGE.member = (v, d) => {
+    const val = d.k === 'rate' ? amount(v) : v.trim();
+    if (d.k === 'rate' && (val == null || val > 100)) { alert('Commission must be between 0 and 100.'); return render(); }
+    setClient(d.offer, { team: clientOf(d.offer).team.map((p, i) => (i === +d.i ? { ...p, [d.k]: val } : p)) }); render();
+  };
+  ACT.delmember = (d) => { const o = clientOf(d.offer); if (confirm(`Remove ${o.team[+d.i].name} from the team? Their logged calls stay.`)) { setClient(d.offer, { team: o.team.filter((p, i) => i !== +d.i) }); render(); } };
+  CHANGE.rename = (v, d) => {
+    const name = v.trim();
+    if (!name || db.clients.some((o) => o.id !== d.offer && o.name.toLowerCase() === name.toLowerCase())) alert(name ? 'You already have a client with that name.' : 'The client needs a name.'); else setClient(d.offer, { name });
+    render();
+  };
+  CHANGE.logo = async (v, d, el) => {
+    try {
+      const img = await createImageBitmap(el.files[0]), c = document.createElement('canvas'), side = Math.min(img.width, img.height);
+      c.width = c.height = 128; // small enough to store in the browser
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 128, 128);
+      setClient(d.offer, { logo: c.toDataURL('image/png') }); render();
+    } catch { alert('That file couldn’t be read as a picture.'); }
+  };
+  ACT.nologo = (d) => { setClient(d.offer, { logo: '' }); render(); };
+  ACT.delclient = (d) => {
+    const o = clientOf(d.offer);
+    if (!confirm(`Delete ${o.name} and all of their calls, payments, scorecards and settings? This can’t be undone.`)) return;
+    const keep = (map, test) => Object.fromEntries(Object.entries(map).filter(([k]) => !test(k))), mine = (k) => k.startsWith(o.id + '|');
+    put('calls', db.calls.filter((c) => c.offer !== o.id)); put('leads', db.leads.filter((l) => l.offer !== o.id));
+    put('entries', keep(db.entries, mine)); put('funnel', keep(db.funnel, mine)); put('ended', keep(db.ended, (k) => k.split('|')[1] === o.id)); put('settings', keep(db.settings, (k) => k === o.id));
+    put('clients', db.clients.filter((x) => x.id !== o.id));
+    location.hash = '#/';
+  };
+
+  // ---------- integrations ----------
+  const SERVICES = [
+    ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page']]],
+    ['Funnel', [['Meta Ads', 'Brings in spend, CPM, CTR and clicks', 'Type them into Funnel metrics'], ['Typeform', 'Counts applications started and submitted', 'Type them into Funnel metrics'], ['VTurb', 'Tracks plays and how far people watch', 'Type them into Funnel metrics'], ['Trakyo', 'Shows which ad each lead came from', 'Not tracked yet']]],
+  ];
+  clientPages.integrations = () => page(`<h1 class="title">Integrations</h1><p class="mute gapt">Nothing is connected yet. Connecting these needs a server to hold the account keys safely, so for now each number is added by hand.</p>
+    ${SERVICES.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map(([n, what, now]) => `<div class="service"><b><i class="dot grey"></i>${n}</b><span>${what}</span><span class="mute">For now: ${now[0].toLowerCase() + now.slice(1)}</span><span class="tag grey">Not connected</span></div>`).join('')}</section>`).join('')}`);
+
+  window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
+})();
