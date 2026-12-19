@@ -35,7 +35,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 
 Settings in the Vercel project (Settings, Environment Variables). Redeploy after changing any.
 
-- `DATABASE_URL`: added by Vercel when a Neon Postgres database is connected under Storage.
+- `POSTGRES_URL` (or `DATABASE_URL`): added by Vercel when a Neon database is connected under Storage. Any Postgres works, including Supabase.
 - `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD`: the king admin, for the first visit only.
 - `RESEND_API_KEY` and `MAIL_FROM` (for example `paidcoaching.com <portal@paidcoaching.com>`): invite emails through Resend. The domain has to be verified there. Without them, the People page shows the link to send yourself.
 - `PORTAL_URL`: `https://org.paidcoaching.com`, so emailed links always use that address.

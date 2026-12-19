@@ -1,7 +1,14 @@
 // Postgres. Online it uses DATABASE_URL; on a computer, with no DATABASE_URL, it runs a small Postgres inside the app and keeps it in data/.
 const path = require('node:path');
 const { Stop } = require('./stop.js');
-const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+// Supabase signs its certificates itself, which pg rejects by default. This keeps the connection encrypted without checking the signer.
+function address(raw) {
+  if (!raw) return '';
+  const u = new URL(raw);
+  if (/\.supabase\.(com|co)$/.test(u.hostname)) { u.searchParams.set('sslmode', 'require'); u.searchParams.set('uselibpqcompat', 'true'); }
+  return u.href;
+}
+const url = address(process.env.DATABASE_URL || process.env.POSTGRES_URL);
 
 const SCHEMA = [
   'SELECT pg_advisory_xact_lock(4100)', // two servers starting at once take turns
@@ -12,6 +19,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS items(seq BIGSERIAL, kind TEXT, id TEXT, offer TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, id))',
   'CREATE TABLE IF NOT EXISTS meta(one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), v INTEGER NOT NULL)',
   'INSERT INTO meta(v) VALUES(1) ON CONFLICT DO NOTHING',
+  // Supabase also offers tables through a public web API. With this on and no policies, that API sees nothing. The portal owns the tables, so it still can.
+  ...['users', 'invites', 'sessions', 'tries', 'items', 'meta'].map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
 ];
 const helpers = (query) => ({
   one: async (sql, ...a) => (await query(sql, a)).rows[0],
@@ -41,4 +50,4 @@ async function connect() {
 }
 let opening, db;
 const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; throw e; }));
-module.exports = { ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };
+module.exports = { address, ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };
