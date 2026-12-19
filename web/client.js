@@ -25,7 +25,8 @@
 
   // ---------- per-client settings ----------
   const DEFAULT = {
-    checks: { setter: ['Groupchat made', 'Assets sent', 'Handoff', 'Resource #1', 'Resource #2'], closer: ['Closer vid', 'Morning asset', '2hr before prep text', '20 min prep text + video'], call: ['Handoff', 'Confirmed'] },
+    // The checklist on Today, in order: who does it, the step, and when.
+    steps: [['setter', 'Groupchat', 'On the call'], ['setter', 'Confirmation page', 'On the call'], ['closer', 'Closer vid', 'On the call'], ['setter', 'Resource #1', '3 h after'], ['setter', 'Resource #2', '7 PM day before'], ['closer', 'Morning asset', '9 AM call day'], ['closer', 'Prep text', '2 h before'], ['closer', 'Prep text + video', '20 min before'], ['call', 'Handoff', ''], ['call', 'Confirmed', '']],
     kill: {}, targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
     questions: window.QUESTIONS,
     pay: {
@@ -33,7 +34,10 @@
       Stripe: { full: 2.9, alt: null, rows: [] }, Commas: { full: 0, alt: null, rows: [] },
     },
   };
-  const cfg = (id) => ({ ...structuredClone(DEFAULT), ...db.settings[id] });
+  // A checklist edited before steps had an order is kept as it was: setter, closer, then call.
+  const cfg = (id) => { const own = db.settings[id], old = own?.checks; return { ...structuredClone(DEFAULT), ...(old ? { steps: ['setter', 'closer', 'call'].flatMap((w) => old[w].map((l) => [w, l, ''])) } : {}), ...own }; };
+  // Steps that were renamed keep the ticks they had under the old name.
+  const RENAMED = { 'setter:Groupchat': 'setter:Groupchat made', 'closer:Prep text': 'closer:2hr before prep text', 'closer:Prep text + video': 'closer:20 min prep text + video' }, ticked = (c, k) => !!(c.checks?.[k] ?? c.checks?.[RENAMED[k]]);
   const setCfg = (id, change) => put('settings', { ...db.settings, [id]: { ...db.settings[id], ...change } });
 
   // ---------- add a client ----------
@@ -121,19 +125,20 @@
     const t = today(), d = dayShown || t, s = cfg(o.id), mine = (c) => !person || c.closer === person || c.setter === person;
     if (person && !o.team.some((p) => p.name === person)) person = '';
     const list = callsFor(o.id).filter((c) => c.date === d && mine(c)).sort(byTime), off = (c) => ['Cancelled', 'Rescheduled'].includes(c.outcome), live = list.filter((c) => !off(c));
-    const groups = [['setter', names(o, 'setter')], ['closer', names(o, 'closer')], ['call', null]].filter(([g]) => s.checks[g].length);
-    const head = ([g, who]) => `<th colspan="${s.checks[g].length}" class="g ${g}">${g === 'call' ? 'Call' : `${g === 'setter' ? 'Setter' : 'Closer'}${who.length === 1 ? ' · ' + esc(who[0]) : ''}`}</th>`;
-    const tick = (c, g, l) => { const on = !!c.checks?.[`${g}:${l}`]; return `<td class="c"><button class="tick ${g}" data-act="tick" data-id="${esc(c.id)}" data-k="${esc(`${g}:${l}`)}" aria-pressed="${on}" aria-label="${esc(l)} for ${esc(c.prospect)}">${on ? '✓' : ''}</button></td>`; };
-    const cols = groups.reduce((n, [g]) => n + s.checks[g].length, 0);
+    const WHO = { setter: 'Setter', closer: 'Closer', call: 'Call' }, groups = []; // neighbouring steps by the same person share a heading
+    for (const [w] of s.steps) if (groups.at(-1)?.[0] === w) groups.at(-1)[1]++; else groups.push([w, 1]);
+    const timed = s.steps.some((x) => x[2]), label = (l, when = '') => `<th class="c">${esc(l)}${timed ? `<small>${esc(when) || '&nbsp;'}</small>` : ''}</th>`;
+    const head = ([g, n]) => `<th colspan="${n}" class="g ${g}"><span>${WHO[g]}</span></th>`;
+    const tick = (c, g, l) => { const on = ticked(c, `${g}:${l}`); return `<td class="c"><button class="tick ${g}" data-act="tick" data-id="${esc(c.id)}" data-k="${esc(`${g}:${l}`)}" aria-pressed="${on}" aria-label="${esc(l)} for ${esc(c.prospect)}">${on ? '✓' : ''}</button></td>`; };
     // A coming call is unconfirmed until its handoff has been sent, or someone ticks a Handoff box. It ticks itself, and anyone can untick it.
     const handed = (c) => !!c.handoff?.sent || Object.entries(c.checks || {}).some(([k, on]) => on && /:handoff$/i.test(k)), due = (c) => !c.outcome && c.date >= t && !handed(c), open = (c) => due(c) && !c.checks?.cleared;
     const status = (c) => `<td class="c">${off(c) ? '' : `<button class="tick un" data-act="tick" data-id="${esc(c.id)}" data-k="cleared" aria-pressed="${open(c)}" aria-label="Unconfirmed: ${esc(c.prospect)}" title="${open(c) ? 'No handoff yet. Click to untick' : ''}" ${due(c) ? '' : 'disabled'}>${open(c) ? '✓' : ''}</button>`}</td>`;
     const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
-      ${status(c)}${off(c) ? `<td colspan="${cols}"></td>` : groups.map(([g]) => s.checks[g].map((l) => tick(c, g, l)).join('')).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
+      ${status(c)}${off(c) ? (s.steps.length ? `<td colspan="${s.steps.length}"></td>` : '') : s.steps.map(([g, l]) => tick(c, g, l)).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
     const leads = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5).sort((a, b) => cameIn(b) - cameIn(a)), kill = s.kill[d] || [];
     const rep = (p) => {
-      const own = callsFor(o.id).filter((c) => c.date === d && !off(c) && c[p.role] === p.name), want = own.length * s.checks[p.role].length;
-      const got = own.reduce((n, c) => n + s.checks[p.role].filter((l) => c.checks?.[`${p.role}:${l}`]).length, 0);
+      const mySteps = s.steps.filter(([w]) => w === p.role), own = callsFor(o.id).filter((c) => c.date === d && !off(c) && c[p.role] === p.name), want = own.length * mySteps.length;
+      const got = own.reduce((n, c) => n + mySteps.filter(([w, l]) => ticked(c, `${w}:${l}`)).length, 0);
       const manual = M[p.role.toUpperCase()].filter((x) => x.manual), typed = manual.filter((x) => db.entries[`${o.id}|${p.name}|${d}|${x.k}`] != null).length, done = db.ended[`${d}|${o.id}|${p.name}`];
       return `<tr><td>${esc(p.name)}</td><td class="l">${p.role === 'closer' ? 'Closer' : 'Setter'}</td><td class="l num">${own.length}</td><td class="l num ${want ? (got < want ? 'neg' : 'pos') : ''}">${want ? `${got} of ${want}` : '—'}</td><td class="l num">${manual.length ? `${typed} of ${manual.length}` : '—'}</td><td>${d > t ? '—' : `<button class="pill ${done ? 'ok' : 'line'}" data-act="endday" data-k="${esc(`${d}|${o.id}|${p.name}`)}" aria-label="${done ? 'Reopen' : 'End'} day for ${esc(p.name)}">${done ? 'Day ended' : 'End day'}</button>`}</td></tr>`;
     };
@@ -141,7 +146,7 @@
         <select class="pill chip" data-change="person" aria-label="Show calls for"><option value="">Everyone</option>${options(o.team.map((p) => p.name), person)}</select>
         <button class="pill chip" data-act="kill" aria-expanded="${killOpen}">${icon('target')}Daily Kill List${kill.length ? ` <em>${kill.filter((k) => k.done).length}/${kill.length}</em>` : ''}</button></div><button class="quiet" data-act="editchecks" data-offer="${o.id}">Edit checklist</button></div>
       ${killOpen ? `<section class="card pad mb"><h2 class="blue">Daily Kill List</h2>${kill.map((k, i) => `<div class="task"><label><input type="checkbox" data-change="killdone" data-offer="${o.id}" data-day="${d}" data-i="${i}" ${k.done ? 'checked' : ''}><span class="${k.done ? 'struck' : ''}">${esc(k.text)}</span></label><button class="quiet" data-act="killdel" data-offer="${o.id}" data-day="${d}" data-i="${i}" aria-label="Remove ${esc(k.text)}">Remove</button></div>`).join('')}<form class="inline" data-form="kill" data-offer="${o.id}" data-day="${d}"><input name="text" placeholder="What has to get done?" aria-label="New task" maxlength="200"><button class="pill main">Add</button></form></section>` : ''}
-      <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time</th><th class="l">Prospect</th><th class="c">Unconfirmed</th>${groups.map(([g]) => s.checks[g].map((l) => `<th class="c">${esc(l)}</th>`).join('')).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
+      <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time${timed ? '<small>&nbsp;</small>' : ''}</th><th class="l">Prospect${timed ? '<small>&nbsp;</small>' : ''}</th>${label('Unconfirmed')}${s.steps.map(([, l, when]) => label(l, when)).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
         <div class="row under"><span class="mute">${live.length} ${live.length === 1 ? 'call' : 'calls'}${list.length - live.length ? ` · ${list.length - live.length} cancelled or rescheduled` : ''}</span><button class="quiet" data-act="addcall" data-offer="${o.id}" data-date="${d}">+ Add a call</button></div></section>
       <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every new lead has been called'} <span class="mute">Last 24 hours</span></h2><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></div>
         ${leads.slice(0, 200).map((l) => `<div class="lead"><span class="tools">${/^https:\/\//.test(l.link || '') ? `<a class="pill line" href="${esc(l.link)}" target="_blank" rel="noopener" aria-label="Open ${esc(l.name)} in the CRM">Open in CRM</a>` : ''}<button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Mark as called</button></span><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span></div>`).join('')}${leads.length > 200 ? `<p class="mute gapt">And ${leads.length - 200} more.</p>` : ''}</section>
@@ -149,7 +154,7 @@
   };
   ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
   CHANGE.person = (v) => { person = v; render(); };
-  ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !c.checks?.[d.k] } }); render(); };
+  ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !ticked(c, d.k) } }); render(); };
   ACT.endday = (d) => { put('ended', { ...db.ended, [d.k]: !db.ended[d.k] }); render(); };
   ACT.kill = () => { killOpen = !killOpen; render(); };
   const setKill = (d, fn) => { const s = cfg(d.offer); setCfg(d.offer, { kill: { ...s.kill, [d.day]: fn(s.kill[d.day] || []) } }); render(); };
@@ -157,8 +162,13 @@
   CHANGE.killdone = (v, d, el) => setKill(d, (l) => l.map((k, i) => (i === +d.i ? { ...k, done: el.checked } : k)));
   ACT.killdel = (d) => setKill(d, (l) => l.filter((k, i) => i !== +d.i));
   ACT.editchecks = (d) => {
-    const s = cfg(d.offer), area = (k, l) => `<label class="wide">${l}<textarea name="${k}" rows="5">${esc(s.checks[k].join('\n'))}</textarea></label>`;
-    openDialog('Edit checklist', `<p class="mute wide">One step per line. Renaming a step clears its ticks.</p>${area('setter', 'Setter steps')}${area('closer', 'Closer steps')}${area('call', 'Call steps')}`, (f) => { if (!setCfg(d.offer, { checks: { setter: lines(f.get('setter')), closer: lines(f.get('closer')), call: lines(f.get('call')) } })) return 'Not saved.'; });
+    const text = cfg(d.offer).steps.map(([w, l, when]) => [w[0].toUpperCase() + w.slice(1), l, when].filter(Boolean).join(' | ')).join('\n');
+    openDialog('Edit checklist', `<p class="mute wide">One step per line, in the order they should show: who does it, the step, then when. Who is Setter, Closer or Call. Renaming a step clears its ticks.</p><label class="wide">Steps<textarea name="steps" rows="12" spellcheck="false">${esc(text)}</textarea></label>`, (f) => {
+      const steps = lines(f.get('steps')).map((x) => { const [w = '', l = '', ...when] = x.split('|').map((y) => y.trim()); return [w.toLowerCase(), l, when.join(' | ')]; });
+      const bad = steps.findIndex(([w, l]) => !['setter', 'closer', 'call'].includes(w) || !l); if (bad >= 0) return `Line ${bad + 1} should look like: Setter | Groupchat | On the call`;
+      if (new Set(steps.map(([w, l]) => w + ':' + l)).size < steps.length) return 'Two steps have the same name. Give each one its own.';
+      if (!setCfg(d.offer, { steps })) return 'Not saved.';
+    });
   };
   ACT.addlead = (d) => openDialog('Add a lead', '<label class="wide">Name<input name="name" autofocus></label><label>Phone<input name="phone" type="tel"></label><label>Email<input name="email" type="email"></label>', (f) => {
     const name = f.get('name').trim();
