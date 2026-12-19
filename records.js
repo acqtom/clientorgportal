@@ -1,0 +1,177 @@
+// Turns what a service sent into calls, leads and daily numbers, without overwriting what people typed.
+// The rule: the portal remembers the last value each service sent. A field changes only when the service sends something new
+// and the field is empty or still holds that last value. Anything a person changed stays theirs.
+const crypto = require('node:crypto');
+const { dayOf, str, low, tel } = require('./common.js');
+const C = require('./web/calc.js');
+
+const blank = (v) => v == null || v === '';
+const same = (a, b) => { const x = low(a.email), p = tel(a.phone); return (!!x && x === low(b.email)) || (!!p && p === tel(b.phone)); };
+const took = (c) => !['No-Show', 'Cancelled', 'Rescheduled'].includes(c.outcome);
+const newId = (service, ref) => `${service}-${crypto.createHash('sha256').update(String(ref)).digest('hex').slice(0, 20)}`;
+const starts = (c) => `${c.date} ${c.time || '99'}`;
+
+// Finds a person on the client's team by email, full name, or first name when only one person has it.
+function rep(team, who = {}) {
+  const parts = (n) => low(n).split(/\s+/).filter(Boolean), [first, last] = parts(who.name), email = low(who.email);
+  const exact = team.find((p) => email && low(p.email) === email) || team.find((p) => low(p.name) === low(who.name)); if (exact || !first) return exact;
+  const near = team.filter((p) => { const [f, l] = parts(p.name); return f === first && (!l || !last || l.startsWith(last) || last.startsWith(l.replace('.', ''))); });
+  return near.length === 1 ? near[0] : undefined;
+}
+
+// One client's calls and leads, opened for one service. save() writes only what changed.
+async function open(q, offer, service) {
+  const rows = (await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND kind IN ('clients','calls','leads') ORDER BY seq", offer)).map((r) => [r.kind, r.id, r.value]);
+  const of = (kind) => new Map(rows.filter((r) => r[0] === kind).map(([, id, v]) => [id, kind === 'calls' ? C.normalise(JSON.parse(v)) : JSON.parse(v)]));
+  const before = new Map(rows.map(([k, id, v]) => [`${k}|${id}`, v])), client = [...of('clients').values()][0], calls = of('calls'), leads = of('leads'), touched = new Set();
+  const known = new Map((await q.all("SELECT ref, value FROM synced WHERE offer=$1 AND service=$2 AND ref NOT LIKE 'n:%'", offer, service)).map((r) => [r.ref, JSON.parse(r.value)])), was = new Map([...known].map(([k, v]) => [k, JSON.stringify(v)]));
+  return {
+    offer, service, team: client?.team || [], name: client?.name || '', calls, leads, known, touch: (kind, id) => touched.add(`${kind}|${id}`),
+    async save() {
+      const set = [...touched].map((k) => { const [kind, id] = k.split('|'), v = (kind === 'calls' ? calls : leads).get(id); return [kind, id, v && JSON.stringify(v)]; });
+      const put = set.filter(([k, id, v]) => v && v !== before.get(`${k}|${id}`)), del = set.filter(([k, id, v]) => !v && before.has(`${k}|${id}`));
+      if (put.length) await q.run('INSERT INTO items(kind, id, offer, value) SELECT kind, id, $1, value FROM unnest($2::text[], $3::text[], $4::text[]) AS t(kind, id, value) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value', offer, ...[0, 1, 2].map((i) => put.map((x) => x[i])));
+      if (del.length) await q.run("DELETE FROM items WHERE kind='leads' AND id=ANY($1::text[])", del.map((x) => x[1]));
+      await remember(q, offer, service, [...known].filter(([k, v]) => JSON.stringify(v) !== was.get(k)));
+      const gone = [...was.keys()].filter((k) => !known.has(k)); if (gone.length) await q.run('DELETE FROM synced WHERE offer=$1 AND service=$2 AND ref=ANY($3::text[])', offer, service, gone);
+      return put.length + del.length > 0;
+    },
+  };
+}
+const remember = async (q, offer, service, rows) => { if (rows.length) await q.run('INSERT INTO synced(offer, service, ref, value) SELECT $1, $2, ref, value FROM unnest($3::text[], $4::text[]) AS t(ref, value) ON CONFLICT(offer, service, ref) DO UPDATE SET value=excluded.value', offer, service, rows.map((x) => x[0]), rows.map((x) => JSON.stringify(x[1]))); };
+function merge(b, kind, record, now, last) {
+  for (const [k, v] of Object.entries(now)) {
+    if (v === (last[k] ?? (k === 'outcome' ? null : '')) || (blank(v) && k !== 'outcome')) continue;
+    if (!blank(record[k]) && record[k] !== last[k]) continue;
+    record[k] = v; b.touch(kind, record.id);
+  }
+}
+
+// ---------- booked calls ----------
+const fresh = (b, id, o) => ({ id, offer: b.offer, prospect: '', email: '', phone: '', date: '', time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: '', ...o });
+const typeOf = (b, c) => ([...b.calls.values()].some((x) => x.id !== c.id && same(x, c) && took(x) && starts(x) < starts(c)) ? 'second' : 'first');
+const closerOf = (b, who) => { const p = rep(b.team, who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
+function meetings(b, list) {
+  const taken = new Set([...b.known].filter(([k]) => k.startsWith('call:')).map(([, v]) => v.to)), at = (ref) => b.calls.get(b.known.get('call:' + ref)?.to);
+  for (const m of [...list].sort((x, y) => x.at - y.at)) {
+    const ref = 'call:' + m.ref, had = b.known.get(ref), last = had?.to ? had : null;
+    if (!last && rep(b.team, m.host)?.role === 'setter') { b.known.set(ref, { to: '', ...(m.up ? { up: m.up } : {}) }); continue; } // a setter's own triage call isn't a sales call
+    const now = { date: m.date, time: m.time, prospect: m.prospect || 'No name', email: m.email, phone: m.phone, closer: closerOf(b, m.host), outcome: m.outcome };
+    let to = last?.to;
+    if (last) { const call = b.calls.get(to); if (call) merge(b, 'calls', call, now, last.was); } // a call someone deleted stays deleted
+    else {
+      const match = [...b.calls.values()].find((c) => !taken.has(c.id) && c.date === m.date && (!c.time || c.time === m.time) && same(c, m));
+      if (match) { to = match.id; merge(b, 'calls', match, now, {}); } else {
+        to = newId(b.service, m.ref); const call = fresh(b, to, { ...now, funnel: m.funnel, bookedOn: m.booked < m.date ? m.booked : m.date }); call.type = typeOf(b, call);
+        b.calls.set(to, call); b.touch('calls', to);
+      }
+      taken.add(to);
+    }
+    b.known.set(ref, { to, was: now, ...(m.up ? { up: m.up } : {}) });
+  }
+  // A rescheduled call points at the one that replaced it, and keeps its first booking date.
+  for (const m of list) for (const [a, z] of [[m.before && at(m.before), at(m.ref)], [at(m.ref), m.next && at(m.next)]]) {
+    if (!a || !z || a === z || z.movedFrom || a.nextId) continue;
+    Object.assign(z, { movedFrom: a.id, bookedOn: a.bookedOn, type: a.type }); Object.assign(a, { nextId: z.id, movedTo: { date: z.date, time: z.time } }); if (!a.outcome || a.outcome === 'Cancelled') a.outcome = 'Rescheduled';
+    b.touch('calls', a.id); b.touch('calls', z.id);
+  }
+}
+
+// ---------- leads, dials and the setter scorecard ----------
+const shown = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(t);
+const FIVE = 5 * 6e4, TALK = 2 * 60, WEEKS = 21 * 864e5;
+// Returns the day's numbers as [kind, id, n].
+function crmDay(b, { day, leads, dials }) {
+  const setters = b.team.filter((p) => p.role === 'setter'), who = (u) => { const p = rep(b.team, u); return p?.role === 'setter' ? p.name : ''; }, only = setters.length === 1 ? setters[0].name : '', out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at);
+  for (const l of leads) {
+    const ref = 'lead:' + l.ref, last = b.known.get(ref), now = { name: l.name || 'No name', email: l.email, phone: l.phone };
+    if (!l.email && !l.phone) continue;
+    let to = last?.to;
+    if (last) { const x = b.leads.get(to); if (x) merge(b, 'leads', x, now, last.was); } else {
+      const match = [...b.leads.values()].find((x) => same(x, l)); to = match?.id || newId(b.service, 'lead' + l.ref);
+      if (!match) { b.leads.set(to, { id: to, offer: b.offer, ...now, at: shown(l.at), called: false }); b.touch('leads', to); }
+    }
+    b.known.set(ref, { ...last, to, was: now, at: l.at });
+  }
+  for (const d of out) { const v = b.known.get('lead:' + d.lead); if (!v || v.called) continue; const x = b.leads.get(v.to); if (x && !x.called) { x.called = true; b.touch('leads', x.id); } b.known.set('lead:' + d.lead, { ...v, called: true }); }
+  for (const d of dials) if (d.who && who(d.user)) b.known.set('talk:' + d.id, { at: d.at, by: who(d.user), email: d.who.email, phone: d.who.phone, secs: d.secs });
+  credit(b);
+  // Old leads that were called are only history in the CRM, so they don't pile up here.
+  for (const [k, v] of b.known) if ((k.startsWith('talk:') && v.at < Date.now() - WEEKS) || (k.startsWith('lead:') && v.at < Date.now() - 3 * WEEKS && b.leads.get(v.to)?.called !== false)) { b.known.delete(k); if (k.startsWith('lead:') && b.leads.delete(v.to)) b.touch('leads', v.to); }
+
+  const n = new Map(), add = (p, k) => { if (p) n.set(`${p}|${k}`, (n.get(`${p}|${k}`) || 0) + 1); }, born = (id) => { const v = b.known.get('lead:' + id); return v && dayOf(v.at) === day; }, reached = new Set(), talked = new Set();
+  for (const d of out) {
+    const p = who(d.user); if (!p) continue;
+    add(p, born(d.lead) ? 'newDials' : 'outDials');
+    if (d.answered && !reached.has(p + d.lead)) { reached.add(p + d.lead); add(p, 'answered'); }
+    if (d.answered && d.secs >= TALK && !talked.has(p + d.lead)) { talked.add(p + d.lead); add(p, 'conversations'); }
+  }
+  for (const l of leads) { const first = out.find((d) => d.lead === l.ref && d.at >= l.at), p = (first && who(first.user)) || who(l.owner) || only; add(p, 'leads'); if (first && first.at - l.at <= FIVE) add(p, 'fast'); }
+  for (const c of b.calls.values()) if (c.bookedOn === day && !c.movedFrom && setters.some((p) => p.name === c.setter)) add(c.setter, 'bookings');
+  return setters.flatMap(({ name }) => ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'].map((k) => ['entries', `${b.offer}|${name}|${day}|${k}`, n.get(`${name}|${k}`) || 0]));
+}
+// A booked call belongs to the setter who last spoke to that person in the two weeks before it.
+function credit(b) {
+  const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).map(([, v]) => v).sort((x, y) => y.at - x.at), from = dayOf(Date.now() - 14 * 864e5);
+  for (const c of b.calls.values()) {
+    if (c.setter || c.date < from) continue;
+    const t = talks.find((x) => same(x, c) && dayOf(x.at) <= c.date && dayOf(x.at + 14 * 864e5) >= c.date);
+    if (t) { c.setter = t.by; b.touch('calls', c.id); }
+  }
+}
+// Daily numbers follow the same rule as fields. Zeros are saved only to correct an earlier number.
+async function numbers(q, offer, service, list) {
+  const want = list.filter((x) => Number.isFinite(x[2])); if (!want.length) return false;
+  const ids = want.map(([k, id]) => `n:${k}|${id}`), last = new Map((await q.all('SELECT ref, value FROM synced WHERE offer=$1 AND service=$2 AND ref=ANY($3::text[])', offer, service, ids)).map((r) => [r.ref, JSON.parse(r.value)]));
+  const now = new Map((await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND kind IN ('entries','funnel') AND id=ANY($2::text[])", offer, want.map((x) => x[1]))).map((r) => [`n:${r.kind}|${r.id}`, JSON.parse(r.value)]));
+  const news = want.map(([kind, id, n], i) => [kind, id, n, ids[i]]).filter(([, , n, ref]) => n !== last.get(ref) && (n || last.has(ref))), set = news.filter(([, , , ref]) => !now.has(ref) || now.get(ref) === last.get(ref));
+  if (set.length) await q.run('INSERT INTO items(kind, id, offer, value) SELECT kind, id, $1, value FROM unnest($2::text[], $3::text[], $4::text[]) AS t(kind, id, value) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value', offer, set.map((x) => x[0]), set.map((x) => x[1]), set.map((x) => String(x[2])));
+  await remember(q, offer, service, news.map(([, , n, ref]) => [ref, n]));
+  return set.length > 0;
+}
+
+// ---------- recordings ----------
+// Setter recordings feed handoffs. Everyone else's wait here to be matched to a call and read.
+function recordings(b, list) {
+  for (const r of list) {
+    const p = rep(b.team, r.by), guest = r.guests.find((g) => g.email);
+    if (p?.role === 'setter') { if (guest) b.known.set('talk:' + r.id, { at: r.at, by: p.name, email: guest.email, phone: '', secs: 0 }); continue; }
+    if (!b.known.has('rec:' + r.id)) b.known.set('rec:' + r.id, { at: r.at, title: r.title, url: r.url, by: r.by, guests: r.guests, found: Date.now() });
+  }
+  credit(b);
+}
+const KEEP = 3 * 864e5;
+// With a calendar connected, a recording with no booking is ignored: it's an onboarding or a team call. Without one, it may be a sales call.
+function matchRecordings(b, calendar) {
+  const linked = new Set([...b.known].filter(([k, v]) => k.startsWith('rec:') && v.call).map(([, v]) => v.call)), mins = (c) => (c.time ? +c.time.slice(0, 2) * 60 + +c.time.slice(3) : null);
+  for (const [k, r] of b.known) {
+    if (!k.startsWith('rec:') || r.done) continue;
+    let call = r.call && b.calls.get(r.call);
+    if (!call) {
+      const day = dayOf(r.at), clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(r.at), far = (c) => (mins(c) == null ? 0 : Math.abs(mins(c) - mins({ time: clock })));
+      const names = r.guests.map((g) => low(g.name)).filter(Boolean), title = low(r.title);
+      call = [...b.calls.values()].filter((c) => c.date === day && !linked.has(c.id) && (r.guests.some((g) => same(g, c)) || (far(c) <= 90 && c.time && low(c.prospect).includes(' ') && (names.includes(low(c.prospect)) || title.includes(low(c.prospect)))))).sort((x, y) => far(x) - far(y))[0];
+      if (call) { linked.add(call.id); b.known.set(k, { ...r, call: call.id }); if (r.url && !call.recording) { call.recording = r.url; b.touch('calls', call.id); } }
+    }
+    const given = call ? !!call.outcome : calendar ? r.found < Date.now() - KEEP : !r.guests.length;
+    if (given) b.known.set(k, { ...b.known.get(k), done: true });
+  }
+  for (const [k, v] of b.known) if ((k.startsWith('rec:') && v.done && v.at < Date.now() - 4 * WEEKS) || (k.startsWith('talk:') && v.at < Date.now() - WEEKS)) b.known.delete(k);
+}
+// Logs what Claude read. A call someone already logged is left alone.
+function logCall(b, ref, r) {
+  const rec = b.known.get(ref); if (!rec || rec.done) return;
+  b.known.set(ref, { ...rec, done: true });
+  if (!r || !r.sales_call || r.outcome === 'Unclear') return;
+  let call = b.calls.get(rec.call);
+  if (!call) {
+    if (rec.call) return; // deleted by someone
+    const g = rec.guests[0], id = newId(b.service, ref), date = dayOf(rec.at), time = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(rec.at);
+    call = fresh(b, id, { prospect: g.name || g.email || 'No name', email: g.email, date, time, bookedOn: date, closer: closerOf(b, rec.by), recording: rec.url }); call.type = typeOf(b, call); b.calls.set(id, call); b.known.set(ref, { ...rec, done: true, call: id });
+  }
+  if (call.outcome) return;
+  const closed = r.outcome === 'Closed';
+  Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
+  b.touch('calls', call.id);
+}
+module.exports = { open, meetings, crmDay, numbers, recordings, matchRecordings, logCall, same, starts };

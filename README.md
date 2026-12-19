@@ -12,7 +12,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 
 ## Files
 
-- `portal.js`: sign-in, invites, and who can see and change what. `db.js`: Postgres. `email.js`: invite emails. `payments.js`: reads payments from Stripe, Whop and Commas. `api/index.js` runs it on Vercel, `server.js` on a computer.
+- `portal.js`: sign-in, invites, and who can see and change what. `db.js`: Postgres. `email.js`: invite emails. `connections.js`: keys and updates for every service. `payments.js` reads Stripe, Whop and Commas; `sources.js` reads everything else; `records.js` merges what they send into calls, leads and numbers; `reader.js` asks Claude to read calls; `common.js` holds web requests and dates. `api/index.js` runs it on Vercel, `server.js` on a computer.
 - `web/`: the pages, only sent to people who are signed in (except the sign-in page). `public/` is open to everyone, so keep it to `robots.txt`.
 - In `web/`: `login.html` and `login.js` are the sign-in page, `people.js` the People page.
 - `calc.js`: projections, dates and sales stats. `metrics.js`: scorecard and funnel definitions, scoring, payment link prices. Neither touches the page.
@@ -29,6 +29,19 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 - A unit is a person's first payment to that client. Anything they pay later is extra cash. AOV is everything the new customers in the period have paid so far, divided by how many there are.
 - People are matched to calls by email, then phone. Anyone left over is listed on Integrations to match by hand.
 - Close rates count calls logged as Closed, not payments.
+
+## What each service fills in
+
+The king admin connects them per client on Integrations. Claude is connected once for every client.
+
+- Calendly, GoHighLevel or Close: booked calls on Today. Only one calendar is used per client, in that order, so no call is added twice. Calls hosted by a setter are left out.
+- GoHighLevel or Close: leads, whether each was called, and the setter scorecard. A conversation is an answered call of two minutes or more. A new-lead dial is to someone who came in that day. GoHighLevel calls count as answered from 30 seconds, because it marks voicemail as completed.
+- Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
+- GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
+- Meta Ads, Typeform, VTurb: funnel metrics. Names containing "webinar" count for the Webinar funnel, the rest for VSL. Google spend, email rates and webinar attendance are still typed.
+- People are matched to the Team page by email, then name.
+- What someone typed always wins: an update only changes a field that is empty or still holds the last value that service sent. Deleted calls stay deleted.
+- Disconnecting a payment service removes its payments. Disconnecting anything else keeps what it brought in.
 
 ## Who can do what
 
@@ -51,6 +64,8 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - If two people edit the same record at the same moment, the last save wins.
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
-- Payments are read while someone has the portal open, every ten minutes, not in the background.
+- Services are read while someone has the portal open, every ten minutes, not in the background. So are handoffs: they are posted at the next check.
+- The first connection goes back two weeks (payments go back to the start).
+- Transcripts are sent to Claude to be read and are not stored in the portal. Claude's one or two sentence summary is.
 - Only US dollar payments are counted. Others are listed on Integrations. Lost disputes are not subtracted.
-- Stripe, Whop and Commas are the only services built so far.
+- Trakyo isn't connected: no public API was found for it.

@@ -1,0 +1,214 @@
+// Connects each client's services, keeps their keys encrypted, and runs the updates.
+const crypto = require('node:crypto');
+const { one, all, run, transaction } = require('./db.js');
+const { Stop, need } = require('./stop.js');
+const { dayOf, str } = require('./common.js');
+const { addDays } = require('./web/calc.js');
+const payments = require('./payments.js'), { CALENDARS, ...sources } = require('./sources.js'), records = require('./records.js'), reader = require('./reader.js');
+
+// ---------- keys ----------
+// CONNECTIONS_KEY lives in Vercel, not in the database, so a copy of the database alone can't open the keys.
+const secret = () => { const k = process.env.CONNECTIONS_KEY || ''; return k.length >= 32 ? crypto.createHash('sha256').update(k).digest() : null; };
+function lock(text, tied) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secret(), iv); c.setAAD(Buffer.from(tied));
+  return Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
+}
+function unlock(saved, tied) {
+  const b = Buffer.from(saved, 'base64'), key = secret();
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', key, b.subarray(0, 12)); d.setAAD(Buffer.from(tied)); d.setAuthTag(b.subarray(-16));
+    return Buffer.concat([d.update(b.subarray(12, -16)), d.final()]).toString('utf8');
+  } catch { throw new Stop(400, 'The saved key can’t be opened because CONNECTIONS_KEY changed. Connect it again.'); }
+}
+
+const SERVICES = { ...payments, ...sources }, START = { step: 'payments', cursor: '' }, OVERLAP = 30 * 864e5; // a bank payment can take days to clear, so each update looks back a month
+const service = (s) => { need(typeof s === 'string' && Object.hasOwn(SERVICES, s), 'Bad request.'); return SERVICES[s]; };
+const isPay = (name) => Object.hasOwn(payments, name);
+const SHARED = '*'; // Claude's key covers every client
+
+// ---------- saving ----------
+// Saves one step and its place, but only if the connection is still the one this update started with.
+const keep = (c, state, done, fn) => transaction(async (q) => {
+  await q.one('SELECT v FROM meta FOR UPDATE'); // same order as a normal save, so the two never block each other
+  if (!await q.one('SELECT 1 AS x FROM connections WHERE id=$1', c.id)) return false;
+  if (await fn(q)) await q.run('UPDATE meta SET v=v+1');
+  await q.run('UPDATE connections SET state=$1, ready=ready OR $2, error=$3 WHERE id=$4', JSON.stringify(state), done, '', c.id);
+  return true;
+});
+async function savePayments(q, c, rows) {
+  const want = new Map(rows.map(([id, v]) => { const key = `${c.offer}|${c.service}|${str(id)}`; return [key, v && JSON.stringify({ id: key, offer: c.offer, source: c.service, ...v, ...(v.of ? { of: `${c.offer}|${c.service}|${v.of}` } : {}) })]; }));
+  const old = new Map((await q.all("SELECT id, value FROM items WHERE kind='payments' AND id=ANY($1::text[])", [...want.keys()])).map((x) => [x.id, x.value]));
+  const set = [...want].filter(([id, v]) => v && v !== old.get(id)), del = [...want].filter(([id, v]) => !v && old.has(id)).map(([id]) => id);
+  if (set.length) await q.run("INSERT INTO items(kind, id, offer, value) SELECT 'payments', id, $1, value FROM unnest($2::text[], $3::text[]) AS t(id, value) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value", c.offer, set.map((x) => x[0]), set.map((x) => x[1]));
+  if (del.length) await q.run("DELETE FROM items WHERE kind='payments' AND id=ANY($1::text[])", del);
+  return set.length + del.length > 0;
+}
+async function saveFound(q, c, found, calendar) {
+  const b = await records.open(q, c.offer, c.service); let changed = false;
+  if (found.meetings) records.meetings(b, found.meetings);
+  const nums = found.day ? records.crmDay(b, found) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
+  if (found.recordings) records.recordings(b, found.recordings);
+  if (found.match) records.matchRecordings(b, calendar);
+  if (found.read) records.logCall(b, ...found.read);
+  changed = await b.save();
+  return await records.numbers(q, c.offer, c.service, nums) || changed;
+}
+
+// ---------- reading calls with Claude ----------
+const claudeKey = async () => { const c = await one("SELECT * FROM connections WHERE offer=$1 AND service='claude'", SHARED); return c && unlock(c.key, `${SHARED}|claude`); };
+const claudeWorks = () => run("UPDATE connections SET error='' WHERE offer=$1 AND service='claude' AND error<>''", SHARED);
+const direct = { one, all, run }, ENOUGH = 200; // characters: shorter transcripts have nothing to read
+// The next recording that hasn't been read. One per step, because each takes a few seconds.
+async function readNext(c, s, ctx, at) {
+  const key = await claudeKey(); if (!key) return { next: null };
+  const b = await records.open(direct, c.offer, c.service), closer = (r) => r.by.name;
+  for (const [ref, r] of [...b.known].filter(([k, v]) => k.startsWith('rec:') && !v.done && (v.call || !ctx.calendar) && k > at.after).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
+    const transcript = await s.transcript(ctx, ref.slice(4)), call = b.calls.get(r.call);
+    if (transcript.length < ENOUGH) { if (r.at > Date.now() - 864e5) continue; return { read: [ref, null], next: { ...at, after: ref } }; } // Fathom may still be writing it
+    const said = await reader.outcome(key, { title: r.title, closer: call?.closer || closer(r), prospect: call?.prospect || r.guests[0]?.name, transcript }); await claudeWorks();
+    return { read: [ref, said], next: { ...at, after: ref } };
+  }
+  return { next: null };
+}
+// The next booked call whose setter call can be turned into a handoff.
+async function handNext(c, s, ctx, at) {
+  const key = await claudeKey(); if (!key) return { next: null };
+  const b = await records.open(direct, c.offer, c.service), today = dayOf(Date.now()), talks = [...b.known].filter(([k]) => k.startsWith('talk:')).sort((x, y) => y[1].at - x[1].at);
+  const due = [...b.calls.values()].filter((x) => !x.outcome && !x.handoff && x.date >= today && x.date <= addDays(today, 14) && x.id > at.after).sort((x, y) => (x.id < y.id ? -1 : 1));
+  for (const call of due) {
+    for (const [ref, t] of talks.filter(([, v]) => records.same(v, call)).slice(0, 3)) {
+      if (b.known.get('hand:' + call.id)?.talk === ref) break; // read already, with nothing to say
+      const transcript = await s.transcript(ctx, ref.slice(5)); if (transcript.length < ENOUGH) continue;
+      const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
+      const answers = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
+      return { hand: { call: call.id, talk: ref, answers }, next: { ...at, after: call.id } };
+    }
+  }
+  return { next: null };
+}
+const QUESTIONS = require('./web/questions.js');
+async function saveHandoff(q, c, { call: id, talk, answers }) {
+  const b = await records.open(q, c.offer, c.service), call = b.calls.get(id); b.known.set('hand:' + id, { talk });
+  if (call && !call.handoff && answers && Object.keys(answers).length) { call.handoff = { answers, sent: false, auto: true }; b.touch('calls', id); }
+  return b.save();
+}
+
+// ---------- updating ----------
+async function step(c, s, ctx, at, state, done) {
+  if (isPay(c.service)) {
+    const { rows, next } = await s.page(ctx.key, at, s.everything ? 0 : state.since);
+    return { next, alive: await keep(c, next ? { since: state.since, began: state.began, at: next } : done, !next, (q) => savePayments(q, c, rows)) };
+  }
+  const found = at.step === 'match' ? { match: true, next: { step: 'read', after: '' } } : at.step === 'read' ? await readNext(c, s, ctx, at) : at.step === 'hand' ? await handNext(c, s, ctx, at) : await s.page(ctx, at, state.range);
+  const next = found.next, alive = await keep(c, next ? { ...state, at: next } : done, !next, (q) => (found.hand ? saveHandoff(q, c, found.hand) : saveFound(q, c, found, ctx.calendar)));
+  if (alive && found.hand) await post(c.offer, found.hand.call).catch((e) => { if (!(e instanceof Stop)) throw e; }); // the problem is shown on the Slack or Discord row
+  return { next, alive };
+}
+// The first update goes back two weeks. Later ones look again at the last few days, and further if nobody had the portal open.
+function range(state) {
+  const today = dayOf(Date.now()), back = (n) => addDays(today, -n), last = state.seen && addDays(dayOf(state.seen), -1);
+  return { today, from: !last ? back(13) : last < back(60) ? back(60) : last < back(2) ? last : back(2) };
+}
+// Reads for a few seconds and remembers its place, so a long history comes in over several calls.
+async function update(c) {
+  const s = SERVICES[c.service], state = JSON.parse(c.state), pay = isPay(c.service), stop = Date.now() + 15000;
+  state.began ||= Date.now(); if (!pay) state.range ||= range(state);
+  let at = state.at || (pay ? START : s.first(state.range));
+  const done = pay ? { since: state.began - OVERLAP } : { seen: state.began };
+  try {
+    const ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} };
+    if (!pay) {
+      const on = (await all('SELECT service FROM connections WHERE offer=$1', c.offer)).map((x) => x.service), first = CALENDARS.find((x) => on.includes(x));
+      ctx.calendar = CALENDARS.includes(c.service) ? first === c.service : !!first; // booked calls come from one calendar only, so none is added twice
+    }
+    do {
+      if (!pay) ctx.known = (await records.open(direct, c.offer, c.service)).known;
+      const r = await step(c, s, ctx, at, state, done); if (!r.alive) return { more: false };
+      at = r.next;
+    } while (at && Date.now() < stop);
+    return { more: !!at };
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    if (e.claude) { // the service itself is fine: finish its update and show the problem on Claude's row
+      await run("UPDATE connections SET error=$1 WHERE offer=$2 AND service='claude'", e.message, SHARED); await keep(c, done, true, async () => false); return { more: false };
+    }
+    // A saved place can go stale between updates. The next try starts this update over.
+    await run('UPDATE connections SET error=$1, state=$2 WHERE id=$3', e.message, !pay && [400, 404, 410, 422].includes(e.code) ? JSON.stringify({ seen: state.seen }) : (await one('SELECT state FROM connections WHERE id=$1', c.id))?.state ?? '{}', c.id);
+    return { more: false, error: e.message };
+  }
+}
+
+// ---------- handoffs ----------
+const longDay = (d) => new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+const clock = (t) => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`; };
+const mark = (id, fn) => transaction(async (q) => {
+  await q.one('SELECT v FROM meta FOR UPDATE');
+  const row = await q.one("SELECT value FROM items WHERE kind='calls' AND id=$1", id), call = row && JSON.parse(row.value); if (!call?.handoff || !fn(call)) return null;
+  await q.run("UPDATE items SET value=$1 WHERE kind='calls' AND id=$2", JSON.stringify(call), id); await q.run('UPDATE meta SET v=v+1'); return call;
+});
+// Marks the handoff sent before posting, so two updates at once can't post it twice.
+async function post(offer, id, again = false) {
+  const to = await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('slack','discord') ORDER BY service", offer); if (!to.length) return [];
+  const call = await mark(id, (c) => { if (c.offer !== offer || (c.handoff.sent && !again)) return false; c.handoff.sent = true; return true; }); if (!call) return [];
+  const about = [`${longDay(call.date)}${call.time ? ' at ' + clock(call.time) + ' ET' : ''}${call.closer ? ' with ' + call.closer : ''}`, call.setter && `Set by ${call.setter}`, call.phone, call.email].filter(Boolean), text = [...about, ...Object.entries(call.handoff.answers).map(([q, a]) => `\n${q}\n${a}`)].join('\n');
+  const sent = []; let problem;
+  for (const c of to) {
+    const s = SERVICES[c.service];
+    try { await s.post(unlock(c.key, `${offer}|${c.service}`), `Handoff: ${call.prospect}`, text); sent.push(s.name); await run("UPDATE connections SET error='' WHERE id=$1 AND error<>''", c.id); } catch (e) { if (!(e instanceof Stop)) console.error(e); problem = e instanceof Stop ? e : new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); await run('UPDATE connections SET error=$1 WHERE id=$2', problem.message, c.id); }
+  }
+  if (!sent.length) { await mark(id, (c) => { c.handoff.sent = false; return true; }); throw problem; }
+  return sent;
+}
+async function handoff(u, b) {
+  const row = await one("SELECT offer FROM items WHERE kind='calls' AND id=$1", String(b.id)); need(row && (u.owner || u.offers.includes(row.offer)), 'Not found.', 404); need(secret(), NOT_SET, 503);
+  const sent = await post(row.offer, String(b.id), true); need(sent.length, 'Write the handoff and connect Slack or Discord first.'); return { sent };
+}
+
+// ---------- what the portal calls ----------
+const WAIT = 10 * 6e4, STUCK = 9e4;
+// Members learn only that a service is connected. The king admin also sees the last four characters and any problem.
+async function links(u) {
+  const rows = await all('SELECT offer, service, hint, ready, error, synced, busy, state, extra FROM connections WHERE $1::boolean OR offer=ANY($2::text[]) ORDER BY offer, service', u.owner, u.offers), now = Date.now();
+  return rows.filter((r) => Object.hasOwn(SERVICES, r.service)).map((r) => ({
+    offer: r.offer, service: r.service, ready: r.ready, due: !SERVICES[r.service].push && Number(r.busy) < now - STUCK && (Number(r.synced) < now - WAIT || (!r.error && !!JSON.parse(r.state).at)),
+    ...(u.owner ? { hint: r.hint, error: r.error, extra: JSON.parse(r.extra) } : {}),
+  }));
+}
+// Any signed-in person's open portal keeps the numbers fresh. One update per connection runs at a time.
+async function sync(u, b) {
+  const s = service(b.service); need(typeof b.offer === 'string' && (u.owner || u.offers.includes(b.offer)), 'Not found.', 404); if (s.push) return { more: false };
+  need(secret(), NOT_SET, 503);
+  const now = Date.now(), c = await one(`UPDATE connections SET busy=$1 WHERE offer=$2 AND service=$3 AND busy<$4 AND ($5::boolean OR synced<$6 OR state LIKE '%"at"%') RETURNING *`, now, b.offer, b.service, now - STUCK, u.owner && b.now === true, now - WAIT);
+  if (!c) return { more: false };
+  try { const r = await update(c); return u.owner ? r : { more: r.more }; } finally { await run('UPDATE connections SET busy=0, synced=$1 WHERE id=$2 AND busy=$3', Date.now(), c.id, now); }
+}
+const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
+const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only'];
+async function connect(b) {
+  const s = service(b.service), key = typeof b.key === 'string' ? b.key.trim() : '', offer = s.shared ? SHARED : String(b.offer);
+  need(secret(), NOT_SET, 503);
+  need(/^[\x21-\x7e]{8,1000}$/.test(key), `Paste the ${s.name} ${s.keyName || 'API key'}.`);
+  const typed = Object.fromEntries(FIELDS.map((k) => [k, str(b.extra?.[k])]).filter((x) => x[1])); let extra = typed;
+  const client = s.shared ? null : await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); need(s.shared || client, 'That client has been deleted.', 409);
+  if (isPay(b.service)) { // a key that can't read payments is refused here, before anything is saved
+    s.check(key); await s.page(key, START, 0); if (!s.everything) await s.page(key, { step: 'refunds', cursor: '' }, 0);
+  } else extra = { ...typed, ...await s.check(key, typed, client && JSON.parse(client.value).name) };
+  await transaction(async (q) => {
+    await q.one('UPDATE meta SET v=v+1 RETURNING v');
+    need(s.shared || await q.one("SELECT 1 AS x FROM items WHERE kind='clients' AND id=$1", offer), 'That client has been deleted.', 409);
+    await drop(q, offer, b.service); // a new key may be a different account, so its payments start from scratch
+    await q.run("INSERT INTO connections(id, offer, service, key, hint, state, extra, ready) VALUES($1,$2,$3,$4,$5,'{}',$6,$7)", crypto.randomUUID(), offer, b.service, lock(key, `${offer}|${b.service}`), key.slice(-4), JSON.stringify(extra), !!s.push);
+  });
+  return {};
+}
+// Payments go with their connection. Calls, leads and daily numbers already brought in stay, because people have worked on them.
+async function drop(q, offer, name) {
+  await q.run('DELETE FROM connections WHERE offer=$1 AND service=$2', offer, name);
+  if (isPay(name)) await q.run("DELETE FROM items WHERE kind='payments' AND offer=$1 AND starts_with(id, $2)", offer, `${offer}|${name}|`);
+}
+async function disconnect(b) {
+  const s = service(b.service); need(typeof b.offer === 'string', 'Bad request.');
+  await transaction(async (q) => { await q.one('UPDATE meta SET v=v+1 RETURNING v'); await drop(q, s.shared ? SHARED : b.offer, b.service); });
+  return {};
+}
+module.exports = { links, sync, connect, disconnect, handoff, isSetUp: () => !!secret() };

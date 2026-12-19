@@ -1,0 +1,170 @@
+// Stand-ins for the calendar, CRM, recording, ads, form, video, chat and Claude services, shaped like their documented answers.
+const test = require('node:test'), assert = require('node:assert/strict');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
+const { dayOf, clockOf, wall, dayStart } = require('../common.js'), { addDays } = require('../web/calc.js');
+
+test('clock times in the reporting timezone, across daylight saving', () => {
+  assert.equal(new Date(dayStart('2026-12-20')).toISOString(), '2026-12-20T05:00:00.000Z'); assert.equal(new Date(dayStart('2026-07-01')).toISOString(), '2026-07-01T04:00:00.000Z');
+  assert.equal(dayStart('2026-11-02') - dayStart('2026-11-01'), 25 * 36e5); assert.equal(clockOf(wall('2026-12-20T15:30:00')), '15:30'); assert.equal(dayOf(dayStart('2026-12-20') - 1), '2026-12-19');
+});
+
+test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
+  const now = Date.now(), DAY = 864e5, today = dayOf(now), soon = wall(`${addDays(today, 2)}T15:00:00`), iso = (n) => new Date(n).toISOString(), IB = 'investors-blueprint';
+  const noon = wall(`${addDays(today, -1)}T12:00:00`), yesterday = dayOf(noon), talkText = 'I make about nine thousand a month and I want to quit my job by summer. '.repeat(5);
+  const S = { seen: [], posts: [], asked: [], events: [], invitees: {}, recordings: [], ghlEvents: [], verdict: { sales_call: true, outcome: 'Closed', offer_made: true, deal_value: 5000, plan: 'deposit', summary: 'Bought after a price objection.' }, claudeDown: false, postFails: false, transcriptReady: true, spend: 100 };
+  const event = (id, at, o) => S.events.push({ uri: `https://api.calendly.com/scheduled_events/${id}`, name: 'Strategy call', status: 'active', start_time: iso(at), created_at: iso(noon), updated_at: 'u1', event_memberships: [{ user_name: 'Ben Carter', user_email: 'ben@x.co' }], ...o });
+  const invitee = (id, email, o) => { S.invitees[id] = { uri: `https://api.calendly.com/scheduled_events/${id}/invitees/i-${id}`, email, name: email.split('@')[0] + ' Smith', status: 'active', questions_and_answers: [{ question: 'Phone number', answer: '+1 305 555 0100' }], rescheduled: false, old_invitee: null, new_invitee: null, no_show: null, ...o }; };
+  const fake = http.createServer(async (req, res) => {
+    let raw = ''; for await (const d of req) raw += d; const body = raw ? JSON.parse(raw) : null, u = new URL(req.url, 'http://x'), q = u.searchParams, p = u.pathname, h = req.headers;
+    const send = (b, s = 200) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)); }; S.seen.push(`${req.method} ${req.url}`);
+    if (p.startsWith('/calendly')) {
+      if (h.authorization !== 'Bearer calendly-good') return send({}, 401);
+      if (p.endsWith('/users/me')) return send({ resource: { name: 'Ana Admin', uri: 'https://api.calendly.com/users/me1', current_organization: 'https://api.calendly.com/organizations/o1' } });
+      const m = /scheduled_events\/([\w-]+)\/invitees/.exec(p); if (m) return send({ collection: [S.invitees[m[1]]], pagination: {} });
+      const at = S.events.filter((e) => e.start_time >= (q.get('min_start_time') || '') && e.start_time <= (q.get('max_start_time') || '9')), i = +q.get('page_token') || 0, n = +q.get('count');
+      return send({ collection: at.slice(i, i + n), pagination: { next_page_token: at.length > i + n ? String(i + n) : null } });
+    }
+    if (p.startsWith('/ghl')) {
+      if (h.authorization !== 'Bearer pit-good-token' || !h.version) return send({}, 401);
+      const c1 = { id: 'con1', firstName: 'Ana', lastName: 'Smith', email: 'ana@x.co', phone: '+13055550100', dateAdded: iso(noon), assignedTo: 'u1' }, c2 = { id: 'con2', contactName: 'Bo Lee', email: 'bo@x.co', dateAdded: iso(noon + 6e4), assignedTo: 'u1' };
+      if (p.endsWith('/locations/LOC1234567890')) return send({ location: { name: 'IB Funding', timezone: 'America/Chicago' } });
+      if (p.endsWith('/calendars/')) return send({ calendars: [{ id: 'cal1', name: 'Sales calls' }, { id: 'cal2', name: 'Onboarding' }] });
+      if (p.endsWith('/calendars/events')) return send({ events: q.get('calendarId') === 'cal1' ? S.ghlEvents : [{ id: 'onb', contactId: 'con2', startTime: iso(soon), appointmentStatus: 'confirmed' }] });
+      if (p.endsWith('/users/')) return send({ users: [{ id: 'u1', name: 'Alonzo Diaz', email: 'alonzo@x.co' }, { id: 'u2', name: 'Ben Carter', email: 'ben@x.co' }] });
+      if (p.endsWith('/contacts/search')) { const v = body.filters[0].value; return send({ contacts: [c1, c2].filter((c) => c.dateAdded >= v.gte && c.dateAdded <= v.lte) }); }
+      if (p.includes('/contacts/con')) return send({ contact: p.endsWith('con1') ? c1 : c2 });
+      if (p.endsWith('/messages/export')) return send({ messages: [['m1', 'con1', 12e4, 300, 'completed'], ['m2', 'con1', 36e5, 0, 'no-answer'], ['m3', 'con9', 2 * 36e5, 45, 'completed'], ['m4', 'con9', 3 * 36e5, 10, 'completed']].map(([id, contactId, after, callDuration, callStatus]) => ({ id, contactId, userId: 'u1', direction: 'outbound', dateAdded: iso(noon + after), meta: { callDuration, callStatus } })).filter((m) => m.dateAdded >= q.get('startDate') && m.dateAdded <= q.get('endDate')), nextCursor: null });
+      if (p.endsWith('/transcription')) return S.transcriptReady ? send([{ mediaChannel: 2, startTime: 5, transcript: talkText }, { mediaChannel: 1, startTime: 1, transcript: 'Hi Ana, what made you book?' }]) : send({}, 404);
+    }
+    if (p.startsWith('/close')) {
+      if (h.authorization !== 'Basic ' + Buffer.from('api_goodkey:').toString('base64')) return send({}, 401);
+      const lead = { id: 'lead_1', display_name: 'Cy Young', date_created: iso(noon), created_by: 'user_1', contacts: [{ name: 'Cy Young', emails: [{ email: 'cy@x.co' }], phones: [{ phone: '+13055550133' }] }] };
+      if (p.endsWith('/me/')) return send({ email: 'a@x.co', organizations: [{ name: 'IB Close' }] });
+      if (p.endsWith('/user/')) return send({ data: [{ id: 'user_1', first_name: 'Alonzo', last_name: 'Diaz', email: 'alonzo@x.co' }, { id: 'user_2', first_name: 'Ben', last_name: 'Carter', email: 'ben@x.co' }], has_more: false });
+      if (p.endsWith('/data/search/')) { const r = body.query.queries[1].condition; return send({ data: lead.date_created >= r.on_or_after.value && lead.date_created < r.before.value ? [lead] : [], cursor: null }); }
+      if (p.endsWith('/activity/call/')) return send({ data: q.get('date_created__gte') && noon >= Date.parse(q.get('date_created__gte')) && noon <= Date.parse(q.get('date_created__lte')) ? [{ id: 'acti_1', date_created: iso(noon + 6e4), direction: 'outbound', disposition: 'answered', duration: 200, user_id: 'user_1', lead_id: 'lead_1', remote_phone: '+13055550133' }] : [], has_more: false });
+      if (p.endsWith('/activity/meeting/')) return send({ data: q.get('starts_at__gte') ? [{ id: 'actm_1', lead_id: 'lead_1', title: 'Sales call', starts_at: iso(soon), date_created: iso(noon), user_id: 'user_2', status: 'upcoming', attendees: [{ email: 'ben@x.co', user_id: 'user_2' }, { email: 'cy@x.co', name: 'Cy Young', user_id: null }] }] : [], has_more: false });
+      if (p.includes('/lead/')) return send(lead);
+      if (p.includes('/activity/call/acti_1')) return send({ id: 'acti_1', recording_transcript: { utterances: [{ speaker_label: 'Cy', speaker_side: 'contact', text: talkText }] } });
+    }
+    if (p.startsWith('/fathom')) {
+      if (h['x-api-key'] !== 'fathom-good') return send({}, 401);
+      if (p.endsWith('/transcript')) return send({ transcript: [{ speaker: { display_name: 'Ana' }, text: talkText, timestamp: '00:00:01' }] });
+      return send({ items: S.recordings, next_cursor: null });
+    }
+    if (p.startsWith('/meta')) {
+      if (h.authorization !== 'Bearer meta-good-token') return send({ error: { code: 190 } }, 400); assert.ok(!req.url.includes('meta-good'));
+      if (p.endsWith('/act_1234567890')) return send({ name: 'IB Ads', currency: 'USD' }); if (p.endsWith('/act_5555555555')) return send({ name: 'EU', currency: 'EUR' }); if (!p.endsWith('/act_1234567890/insights')) return send({ error: { code: 100 } }, 400);
+      const row = (campaign_name, spend) => ({ campaign_name, date_start: yesterday, spend: String(spend), impressions: '1000', inline_link_clicks: '20', actions: [{ action_type: 'video_view', value: '300' }, { action_type: 'landing_page_view', value: '15' }] });
+      return send({ data: [row('VSL A', S.spend), row('VSL B', 50), row('June WEBINAR', 70)], paging: { cursors: { after: 'x' } } });
+    }
+    if (p.startsWith('/typeform')) {
+      if (h.authorization !== 'Bearer tfp_goodtoken') return send({}, 401); if (p.endsWith('/forms')) return send({ items: [{ id: 'abc123XY', title: 'Application' }, { id: 'zzz999ZZ', title: 'Feedback' }] });
+      const r = (token, done) => ({ token, landed_at: iso(noon), submitted_at: done ? iso(noon + 6e4) : '0001-01-01T00:00:00Z' }); return send({ total_items: 2, items: q.get('response_type') === 'started' ? [r('t3'), r('t4')] : [r('t1', 1), r('t2', 1)] });
+    }
+    if (p.startsWith('/vturb')) {
+      if (h['x-api-token'] !== 'vturb-good' || h['x-api-version'] !== 'v1') return send({}, 401); if (p.endsWith('/players/list')) return send([{ id: 'p1', name: 'Main VSL' }, { id: 'p2', name: 'Thanks video' }]);
+      return send([{ date_key: yesterday, total_viewed: 250, total_viewed_device_uniq: 200, total_started: 120, total_started_device_uniq: 100, engagement_rate: body.player_id === 'p1' ? 45.5 : 80 }]);
+    }
+    if (p.startsWith('/slack') || p.startsWith('/discord')) { if (S.postFails) return send({}, 404); S.posts.push([p, body]); res.writeHead(p.startsWith('/slack') ? 200 : 204); return res.end(); }
+    if (p.startsWith('/claude')) {
+      if (h.authorization !== 'Bearer sk-ant-good-key' && h['x-api-key'] !== 'sk-ant-good-key') return send({ type: 'error', error: { type: 'authentication_error', message: 'bad' } }, 401); if (req.method === 'GET') return send({ id: 'claude-opus-5-5', type: 'model' });
+      if (S.claudeDown) return send({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, 400);
+      S.asked.push(body); const out = body.output_config.format.schema.properties.answers ? { answers: [{ question: 3, answer: 'About $9,000' }, { question: 2, answer: '' }, { question: 99, answer: 'x' }] } : S.verdict;
+      return send({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(out) }], usage: {} });
+    }
+    send({ path: p }, 404);
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${fake.address().port}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-'));
+  const urls = Object.fromEntries(['CALENDLY', 'GHL', 'CLOSE', 'FATHOM', 'META', 'TYPEFORM', 'VTURB', 'SLACK', 'DISCORD', 'CLAUDE'].map((n) => [n + '_URL', `${at}/${n.toLowerCase()}`]));
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, DATA_DIR: dir, PORT: '0', CONNECTIONS_KEY: 'k'.repeat(40), OWNER_NAME: 'Boss', OWNER_EMAIL: 'boss@x.co', OWNER_PASSWORD: 'boss-password', ...urls, ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}) } });
+  t.after(() => { child.kill(); fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = await new Promise((ok, no) => { let out = ''; child.stdout.on('data', (d) => { out += d; const m = out.match(/http:\/\/localhost:\d+/); if (m) ok(m[0]); }); child.stderr.on('data', (d) => { out += d; if (process.env.SHOW) process.stderr.write(d); }); child.on('exit', () => no(Error(out))); });
+  const post = async (name, body, cookie = boss) => { const r = await fetch(`${base}/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json(), cookie: (r.headers.get('set-cookie') || '').split(';')[0] }; };
+  let boss = ''; boss = (await post('login', { email: 'boss@x.co', password: 'boss-password' })).cookie;
+  const connect = (service, key, extra, offer = IB) => post('connect', { offer, service, key, extra }), good = async (...a) => { const r = await connect(...a); assert.equal(r.status, 200, r.body.error); };
+  const run = async (service, offer = IB) => { let r, n = 0; do { r = await post('sync', { offer, service, now: n === 0 }); assert.equal(r.status, 200, r.body.error); } while (r.body.more && ++n < 40); return r.body; };
+  const data = async (who) => (await post('data', {}, who)).body, items = async (kind) => (await data()).items.filter((i) => i[0] === kind), calls = async () => (await items('calls')).map((i) => i[2]), map = async (kind) => Object.fromEntries((await items(kind)).map((i) => [i[1], i[2]]));
+  const save = async (...set) => assert.equal((await post('save', { set })).status, 200), link = async (service) => (await data()).links.find((l) => l.service === service);
+
+  await t.test('Calendly: booked calls, edits, deletes and reschedules', async () => {
+    assert.match((await connect('calendly', 'calendly-bad')).body.error, /didn’t accept/); assert.deepEqual((await data()).links, []);
+    event('e1', soon); invitee('e1', 'ana@x.co'); event('e2', soon + 36e5); invitee('e2', 'bo@x.co', { questions_and_answers: [] }); event('e3', soon, { name: 'Onboarding' }); invitee('e3', 'old@x.co'); event('e4', soon, { event_memberships: [{ user_name: 'Alonzo', user_email: '' }] }); invitee('e4', 'triage@x.co');
+    for (let i = 0; i < 45; i++) { event('x' + i, soon + 2 * DAY + i * 6e4); invitee('x' + i, `x${i}@x.co`, { questions_and_answers: [] }); }
+    await save(['calls', 'typed', { id: 'typed', offer: IB, prospect: 'Bo', email: 'BO@x.co', phone: '', date: dayOf(soon), time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: yesterday }]);
+    await good('calendly', 'calendly-good', { only: 'strategy, closing' }); await run('calendly'); let all = await calls();
+    const ana = all.find((c) => c.email === 'ana@x.co'); assert.deepEqual([ana.date, ana.time, ana.closer, ana.phone, ana.bookedOn, ana.type, ana.outcome], [dayOf(soon), '15:00', 'Ben', '+1 305 555 0100', yesterday, 'first', null]);
+    assert.equal(all.length, 47, 'every page, without the onboarding or the setter’s own call'); const bo = all.filter((c) => c.email.toLowerCase() === 'bo@x.co'); assert.deepEqual([bo.length, bo[0].id, bo[0].prospect, bo[0].time, bo[0].closer], [1, 'typed', 'Bo', '16:00', 'Ben'], 'joined to the call typed by hand');
+    const v = (await data()).version, n = S.seen.filter((x) => x.includes('/invitees')).length; await run('calendly'); assert.equal((await data()).version, v, 'nothing new changes nothing'); assert.equal(S.seen.filter((x) => x.includes('/invitees')).length, n, 'people are not fetched again');
+    // a person renames ana and deletes x0; then Calendly changes both
+    await save(['calls', ana.id, { ...ana, prospect: 'Ana S.', checks: { 'setter:Handoff': true } }]); const x0 = all.find((c) => c.email === 'x0@x.co'); assert.equal((await post('save', { del: [['calls', x0.id]] })).status, 200);
+    S.invitees.e1.name = 'Changed Name'; for (const e of S.events) if (/e1$|x0$/.test(e.uri)) e.updated_at = 'u2'; await run('calendly'); all = await calls();
+    assert.equal(all.find((c) => c.id === ana.id).prospect, 'Ana S.'); assert.ok(all.find((c) => c.id === ana.id).checks); assert.ok(!all.some((c) => c.email === 'x0@x.co'), 'a deleted call stays deleted');
+    // e2 is moved a day later; x1 is cancelled
+    const e2 = S.events.find((e) => /e2$/.test(e.uri)); Object.assign(e2, { status: 'canceled', updated_at: 'u2' }); Object.assign(S.invitees.e2, { status: 'canceled', rescheduled: true, new_invitee: 'https://api.calendly.com/scheduled_events/e5/invitees/i-e5' });
+    event('e5', soon + DAY); invitee('e5', 'bo@x.co', { questions_and_answers: [], old_invitee: S.invitees.e2.uri }); Object.assign(S.events.find((e) => /x1$/.test(e.uri)), { status: 'canceled', updated_at: 'u2' }); await run('calendly'); all = await calls();
+    const moved = all.find((c) => c.movedFrom), from = all.find((c) => c.id === 'typed'); assert.deepEqual([from.outcome, from.nextId, from.movedTo.date, moved.movedFrom, moved.bookedOn], ['Rescheduled', moved.id, dayOf(soon + DAY), 'typed', yesterday]); assert.equal(all.find((c) => c.email === 'x1@x.co').outcome, 'Cancelled');
+  });
+
+  await t.test('GoHighLevel: leads, dials and the setter scorecard', async () => {
+    assert.match((await connect('ghl', 'pit-good-token', {})).body.error, /location ID/); assert.match((await connect('ghl', 'pit-bad-token', { location: 'LOC1234567890' })).body.error, /every permission/);
+    S.ghlEvents = [{ id: 'ev1', contactId: 'con2', startTime: iso(soon + 5 * DAY), appointmentStatus: 'confirmed', assignedUserId: 'u2' }];
+    await good('ghl', 'pit-good-token', { location: 'LOC1234567890', only: 'sales' }); assert.equal((await link('ghl')).extra.label, 'IB Funding'); const before = (await calls()).length; await run('ghl'); assert.equal((await calls()).length, before, 'Calendly stays the only calendar');
+    const leads = (await items('leads')).map((i) => i[2]); assert.deepEqual(leads.map((l) => [l.name, l.called]).sort(), [['Ana Smith', true], ['Bo Lee', false]]);
+    const e = await map('entries'), k = (m) => e[`${IB}|Alonzo|${yesterday}|${m}`]; assert.deepEqual(['leads', 'fast', 'newDials', 'outDials', 'answered', 'conversations'].map(k), [2, 1, 2, 2, 2, 1], 'ten seconds of voicemail is not an answer');
+    assert.equal((await calls()).find((c) => c.email === 'ana@x.co').setter, 'Alonzo'); assert.equal(k('bookings'), 1, 'credited to the setter who spoke to her');
+    await save(['entries', `${IB}|Alonzo|${yesterday}|leads`, 9]); await run('ghl'); assert.equal((await map('entries'))[`${IB}|Alonzo|${yesterday}|leads`], 9, 'typed numbers stay');
+  });
+
+  await t.test('handoffs: written once, posted once', async () => {
+    for (const bad of ['https://evil.com/services/T000/B000/XXXXXXXXXXXXXXXXXXXX', 'https://hooks.slack.com.evil.com/services/T000/B000/XXXXXXXXXXXX', 'http://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXXXX', 'https://hooks.slack.com/services/../../x?y=aaaaaaaaaaaaaaaaaaaaaaa']) assert.match((await connect('slack', bad)).body.error, /starts with/);
+    assert.match((await connect('discord', 'https://discord.com@evil.com/api/webhooks/12345678901234/' + 'a'.repeat(60))).body.error, /starts with/); assert.equal(S.posts.length, 0);
+    await good('slack', 'https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXXXXXXXXXX'); await good('discord', 'https://discord.com/api/webhooks/12345678901234/' + 'a'.repeat(60)); assert.match(S.posts[0][1].text, /Handoffs for Investors Blueprint/);
+    assert.match((await connect('claude', 'sk-ant-wrong-key')).body.error, /didn’t accept/); await good('claude', 'sk-ant-good-key'); assert.equal((await link('claude')).offer, '*');
+    S.posts.length = 0; S.transcriptReady = false; await run('ghl'); assert.equal(S.asked.length, 0); S.transcriptReady = true; S.claudeDown = true; assert.equal((await run('ghl')).error, undefined); assert.match((await link('claude')).error, /out of credit/); assert.equal((await link('ghl')).error, '');
+    S.claudeDown = false; await run('ghl'); const ana = (await calls()).find((c) => c.email === 'ana@x.co'); assert.deepEqual([ana.handoff.answers, ana.handoff.sent, ana.handoff.auto], [{ 'Monthly income': 'About $9,000' }, true, true]);
+    const ask = S.asked[0]; assert.equal(ask.model, 'claude-opus-5-5'); assert.equal(ask.fallbacks, 'default'); assert.ok(ask.messages[0].content.indexOf('what made you book') < ask.messages[0].content.indexOf('nine thousand'), 'in the order it was said');
+    assert.equal(S.posts.length, 2); assert.match(S.posts.find((p) => p[0].startsWith('/slack'))[1].text, /\*Handoff: Ana S\.\*[\s\S]*at 3:00 PM ET with Ben[\s\S]*Set by Alonzo[\s\S]*About \$9,000/); assert.deepEqual(S.posts.find((p) => p[0].startsWith('/discord'))[1].allowed_mentions, { parse: [] });
+    await run('ghl'); assert.equal(S.posts.length, 2); assert.equal(S.asked.length, 1); assert.equal((await link('claude')).error, '');
+    // by hand: a long one is split for Discord, and a failure is reported and not marked as sent
+    await save(['calls', ana.id, { ...ana, handoff: { answers: { Goal: '<!channel> ' + 'y'.repeat(4500) }, sent: false } }]); S.posts.length = 0; assert.deepEqual((await post('handoff', { id: ana.id })).body.sent, ['Discord', 'Slack']);
+    const parts = S.posts.filter((p) => p[0].startsWith('/discord')).map((p) => p[1].content); assert.ok(parts.length >= 3 && parts.every((x) => x.length <= 2000)); assert.equal(parts.join('').split('y').length - 1 >= 4500, true); assert.ok(S.posts.find((p) => p[0].startsWith('/slack'))[1].text.includes('&lt;!channel&gt;'));
+    S.postFails = true; assert.equal((await post('handoff', { id: ana.id })).status, 400); assert.equal((await calls()).find((c) => c.id === ana.id).handoff.sent, false); assert.match((await link('slack')).error, /webhook/); S.postFails = false; assert.equal((await post('handoff', { id: ana.id })).status, 200); assert.equal((await link('slack')).error, '');
+  });
+
+  await t.test('Fathom and Claude: closing calls log themselves', async () => {
+    const day = noon, rec = (id, email, o) => ({ recording_id: id, title: 'Strategy call', meeting_title: 'Strategy call', share_url: 'https://fathom.video/share/' + id, created_at: iso(day), scheduled_start_time: iso(day), recorded_by: { name: 'Ben Carter', email: 'ben@x.co' }, calendar_invitees: [{ name: 'P', email, is_external: true }, { name: 'Ben', email: 'ben@x.co', is_external: false }], ...o });
+    for (const [id, email, o] of [['f1', 'p1@x.co'], ['f2', 'p2@x.co', { outcome: 'No Close' }]]) await save(['calls', id, { id, offer: IB, prospect: email, email, phone: '', date: yesterday, time: '12:00', type: 'first', closer: 'Ben', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: yesterday, ...o }]);
+    S.recordings = [rec(11, 'p1@x.co'), rec(12, 'p2@x.co'), rec(13, 'onboarding@x.co', { share_url: 'javascript:alert(1)' })]; const had = S.asked.length, n = (await calls()).length;
+    assert.match((await connect('fathom', 'fathom-bad')).body.error, /didn’t accept/); await good('fathom', 'fathom-good'); await run('fathom'); let all = await calls(); const one = all.find((c) => c.id === 'f1');
+    assert.deepEqual([one.outcome, one.pitched, one.plan, one.revenue, one.auto, one.recording], ['Closed', true, 'deposit', 5000, 'Fathom', 'https://fathom.video/share/11']); assert.equal(all.find((c) => c.id === 'f2').outcome, 'No Close', 'a person’s outcome stays'); assert.equal(all.length, n); assert.equal(S.asked.length, had + 1, 'only the call that needed it is read');
+    await run('fathom'); assert.equal(S.asked.length, had + 1);
+    // a client with no calendar: the recording itself becomes the call, if it was a sales call
+    await save(['clients', 'solo', { id: 'solo', name: 'Solo', team: [{ name: 'Ben', role: 'closer' }] }]); await good('fathom', 'fathom-good', {}, 'solo'); await run('fathom', 'solo'); all = (await calls()).filter((c) => c.offer === 'solo'); assert.equal(all.length, 3); assert.deepEqual([all[0].closer, all[0].date, all[0].outcome], ['Ben', yesterday, 'Closed']); assert.ok(all.every((c) => !/javascript/.test(c.recording)));
+    S.verdict = { ...S.verdict, sales_call: false }; await save(['clients', 'duo', { id: 'duo', name: 'Duo', team: [] }]); await good('fathom', 'fathom-good', {}, 'duo'); await run('fathom', 'duo'); assert.equal((await calls()).filter((c) => c.offer === 'duo').length, 0);
+  });
+
+  await t.test('Close: meetings, leads and transcripts', async () => {
+    await save(['clients', 'cl', { id: 'cl', name: 'Cl', team: [{ name: 'Ben', role: 'closer' }, { name: 'Alonzo', role: 'setter' }] }]); assert.match((await connect('close', 'wrong-key', {}, 'cl')).body.error, /api_/);
+    await good('close', 'api_goodkey', {}, 'cl'); await run('close', 'cl'); const c = (await calls()).filter((x) => x.offer === 'cl'); assert.deepEqual(c.map((x) => [x.prospect, x.email, x.phone, x.closer, x.setter, x.time, x.handoff?.auto, x.handoff?.sent]), [['Cy Young', 'cy@x.co', '+13055550133', 'Ben', 'Alonzo', '15:00', true, false]], 'written, with nowhere to post it');
+    const e = await map('entries'); assert.deepEqual(['leads', 'fast', 'newDials', 'answered', 'bookings'].map((m) => e[`cl|Alonzo|${yesterday}|${m}`]), [1, 1, 1, 1, 1]); assert.equal((await items('leads')).map((i) => i[2]).find((l) => l.offer === 'cl').called, true);
+  });
+
+  await t.test('Meta, Typeform and VTurb: funnel numbers', async () => {
+    const f = async (kind, m) => (await map('funnel'))[`${IB}|${kind}|${yesterday}|${m}`];
+    assert.match((await connect('meta', 'meta-bad-token', { account: '1234567890' })).body.error, /token/); assert.match((await connect('meta', 'meta-good-token', {})).body.error, /account ID/); assert.match((await connect('meta', 'meta-good-token', { account: '5555555555' })).body.error, /EUR/); assert.match((await connect('meta', 'meta-good-token', { account: '9999999999' })).body.error, /Check the account ID/);
+    await good('meta', 'meta-good-token', { account: 'act_1234567890' }); await run('meta'); const got = []; for (const m of ['meta', 'clicks', 'visits', 'cpm', 'ctr', 'hook']) got.push(await f('VSL', m)); assert.deepEqual(got, [150, 40, 30, 75, 2, 30]); assert.equal(await f('Webinar', 'meta'), 70);
+    await save(['funnel', `${IB}|VSL|${yesterday}|clicks`, 41]); S.spend = 120; await run('meta'); assert.deepEqual([await f('VSL', 'meta'), await f('VSL', 'clicks')], [170, 41]);
+    assert.match((await connect('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/nothere1' })).body.error, /isn’t in/); await good('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/abc123XY?utm=1' }); await run('typeform'); assert.deepEqual([await f('VSL', 'started'), await f('VSL', 'submitted')], [4, 2]);
+    assert.match((await connect('vturb', 'vturb-good', {})).body.error, /Main VSL, Thanks video/); await good('vturb', 'vturb-good', { video: 'main', confirm: 'Thanks video' }); await run('vturb'); assert.deepEqual([await f('VSL', 'vslVisits'), await f('VSL', 'play'), await f('VSL', 'engage'), await f('VSL', 'confirm')], [200, 50, 45.5, 80]);
+  });
+
+  await t.test('who can do what, and what is left behind', async () => {
+    const token = (await post('invite', { name: 'M', email: 'm@x.co', offers: [IB] })).body.link.split('=')[1], rep = (await post('join', { token, password: 'member-password' }, '')).cookie, view = await data(rep);
+    assert.ok(view.links.length > 5 && view.links.every((l) => l.offer === IB && !('hint' in l) && !('extra' in l))); assert.ok(!JSON.stringify(await data()).match(/pit-good|calendly-good|hooks\.slack|sk-ant/));
+    const cl = (await calls()).find((c) => c.offer === 'cl').id; assert.equal((await post('handoff', { id: cl }, rep)).status, 404); assert.equal((await post('connect', { offer: IB, service: 'slack', key: 'x' }, rep)).status, 403); assert.equal((await post('handoff', { id: cl }, '')).status, 401);
+    const n = (await calls()).length; await post('disconnect', { offer: IB, service: 'calendly' }); assert.equal((await calls()).length, n, 'calls stay'); await good('calendly', 'calendly-good', { only: 'strategy' }); await run('calendly'); assert.equal((await calls()).length, n, 'and connecting again adds nothing twice');
+    await post('save', { del: [['clients', IB]] }); const left = await data(); assert.ok(!left.links.some((l) => l.offer === IB)); assert.ok(left.links.some((l) => l.service === 'claude')); assert.equal((await calls()).filter((c) => c.offer === IB).length, 0);
+  });
+});

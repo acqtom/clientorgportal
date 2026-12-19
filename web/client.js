@@ -27,7 +27,7 @@
   const DEFAULT = {
     checks: { setter: ['Groupchat made', 'Assets sent', 'Handoff', 'Resource #1', 'Resource #2'], closer: ['Closer vid', 'Morning asset', '2hr before prep text', '20 min prep text + video'], call: ['Handoff', 'Confirmed'] },
     kill: {}, targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
-    questions: ['What made them book the call?', 'Current situation', 'Monthly income', 'Main goal', 'Why now?', 'Biggest problem right now', 'What have they already tried?', 'What happens if nothing changes?', 'Money available to invest', 'Who else is part of the decision?', 'Objections so far', 'How did they find us?', 'Anything else the closer should know'],
+    questions: window.QUESTIONS,
     pay: {
       Whop: { full: 2.7, alt: 27.7, rows: Array.from({ length: 11 }, (_, i) => ({ keep: 1000 + i * 500, full: '', alt: '' })) },
       Stripe: { full: 2.9, alt: null, rows: [] }, Commas: { full: 0, alt: null, rows: [] },
@@ -66,7 +66,8 @@
     const atCall = c.payments.find((p) => p.atCall), auto = ready(offerId);
     const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">Nobody</option>${options(list, c[role])}`; };
     const pick = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
-    openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `
+    const tape = safeUrl(c.recording || '');
+    openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `${c.auto || tape ? `<p class="mute wide">${c.auto ? `Logged by Claude from the recording. ${esc(c.summary || '')} Saving marks it as checked. ` : ''}${tape ? `<a class="blue" href="${esc(tape)}" target="_blank" rel="noopener">Open the recording</a>` : ''}</p>` : ''}
       <label class="wide">Prospect<input name="prospect" value="${esc(c.prospect)}" ${old ? '' : 'autofocus'}></label>
       <label>Email<input name="email" type="email" value="${esc(c.email)}"></label><label>Phone<input name="phone" type="tel" value="${esc(c.phone)}"></label>
       <label>Date<input type="date" name="date" value="${c.date}"></label><label>Time<input type="time" name="time" value="${c.time}"></label>
@@ -91,6 +92,7 @@
         ...c, id: c.id || newId(), offer: offerId, bookedOn: c.bookedOn || (get('date') < today() ? get('date') : today()), outcome, revenue, plan, pitched: closed || (f.has('pitched') && ['No Close', 'Disqualified', '2nd Call'].includes(outcome)),
         payments: [...(cash ? [{ date: get('date'), amount: cash, kind: plan === 'deposit' ? 'deposit' : 'new', atCall: true }] : []), ...c.payments.filter((p) => !p.atCall)],
       };
+      delete next.auto;
       for (const k of ['prospect', 'email', 'phone', 'date', 'time', 'closer', 'setter', 'type', 'funnel']) next[k] = get(k);
       let list = old ? db.calls.map((x) => (x.id === id ? next : x)) : [...db.calls, next];
       if (c.nextId && !moved) { list = list.filter((x) => x.id !== c.nextId || x.outcome); delete next.nextId; delete next.movedTo; }
@@ -137,7 +139,7 @@
       <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time</th><th class="l">Prospect</th>${groups.map(([g]) => s.checks[g].map((l) => `<th class="c">${esc(l)}</th>`).join('')).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
         <div class="row under"><span class="mute">${live.length} ${live.length === 1 ? 'call' : 'calls'}${list.length - live.length ? ` · ${list.length - live.length} cancelled or rescheduled` : ''}</span><button class="quiet" data-act="addcall" data-offer="${o.id}" data-date="${d}">+ Add a call</button></div></section>
       <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every lead has been called'}</h2><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></div>
-        ${leads.map((l) => `<div class="lead"><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span><button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Called</button></div>`).join('')}</section>
+        ${leads.slice(0, 50).map((l) => `<div class="lead"><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span><button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Called</button></div>`).join('')}${leads.length > 50 ? `<p class="mute gapt">And ${leads.length - 50} more.</p>` : ''}</section>
       <section class="card scroll"><h2 class="blue inset">Team · ${d === t ? 'Today' : day(d)}</h2>${o.team.length ? `<table><thead><tr><th>Rep</th><th class="l">Seat</th><th class="l">Calls</th><th class="l">Assets sent</th><th class="l">Numbers</th><th>Day</th></tr></thead><tbody>${o.team.filter((p) => !person || p.name === person).map(rep).join('')}</tbody></table>` : `<p class="empty">Nobody on the team yet. <a class="blue" href="#/offers/${o.id}/team">Add someone</a></p>`}</section>`);
   };
   ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
@@ -222,7 +224,7 @@
   clientPages.calls = (o) => {
     const list = logged(o), edit = (c) => `<td><button class="quiet" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}" aria-label="Edit call with ${esc(c.prospect)}">Edit</button></td>`;
     const table = sheet ? `<table class="grid"><thead><tr>${COLS.map((c) => `<th class="l">${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}">${COLS.map((x) => `<td class="l num">${esc(x[1](c))}</td>`).join('')}${edit(c)}</tr>`).join('')}</tbody></table>`
-      : `<table><thead><tr><th>Prospect</th><th class="l">Date</th><th class="l">Closer</th><th class="l">Setter</th><th class="l">Call</th><th class="l">Outcome</th><th>Revenue</th><th>Cash to date</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}"><td><b>${esc(c.prospect)}</b></td><td class="l">${day(c.date)}</td><td class="l">${esc(c.closer || '—')}</td><td class="l">${esc(c.setter || '—')}</td><td class="l">${c.type === 'first' ? 'First call' : '2nd call'}</td><td class="l"><i class="dot" style="background:${COLORS[c.outcome]}"></i>${c.outcome}</td><td class="num">${usdShort(c.revenue)}</td><td class="num">${usdShort(C.paid(c))}</td>${edit(c)}</tr>`).join('')}</tbody></table>`;
+      : `<table><thead><tr><th>Prospect</th><th class="l">Date</th><th class="l">Closer</th><th class="l">Setter</th><th class="l">Call</th><th class="l">Outcome</th><th>Revenue</th><th>Cash to date</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-text="${textOf(c)}"><td><b>${esc(c.prospect)}</b></td><td class="l">${day(c.date)}</td><td class="l">${esc(c.closer || '—')}</td><td class="l">${esc(c.setter || '—')}</td><td class="l">${c.type === 'first' ? 'First call' : '2nd call'}</td><td class="l"><i class="dot" style="background:${COLORS[c.outcome]}"></i>${c.outcome}${c.auto ? ' <span class="tag blue" title="Claude read the recording and logged this. Open it to check.">Auto</span>' : ''}</td><td class="num">${usdShort(c.revenue)}</td><td class="num">${usdShort(C.paid(c))}</td>${edit(c)}</tr>`).join('')}</tbody></table>`;
     page(`<div class="row head"><h1 class="title">Logged calls</h1><div class="tools"><div class="seg"><button data-act="sheet" data-k="" aria-pressed="${!sheet}">List</button><button data-act="sheet" data-k="1" aria-pressed="${sheet}">Spreadsheet</button></div><button class="pill line" data-act="csv" data-offer="${o.id}" ${list.length ? '' : 'disabled'}>${icon('down')}Export CSV</button></div></div>
       <div class="tools bar">${rangeTools()}${filterSelect('closer', 'Closer', people(o, 'closer'))}${filterSelect('outcome', 'Outcome', C.OUTCOMES)}${search('Search a client, rep, email or phone')}<button class="quiet" data-act="resetfilter">Reset</button></div>
       ${list.length ? `<section class="card scroll">${table}<p class="empty miss" hidden>No calls match that search.</p></section>` : `<p class="empty">Nothing logged for these dates and filters. <button class="blue" data-act="call" data-offer="${o.id}">Log a call</button></p>`}`);
@@ -331,11 +333,12 @@ Read it all before you're considered onboarded.
   // ---------- handoffs ----------
   clientPages.handoffs = (o) => {
     const t = today(), end = C.addDays(t, 14), list = callsFor(o.id).filter((c) => !c.outcome && c.date >= t && c.date <= end).sort(byTime), q = cfg(o.id).questions, sent = list.filter((c) => c.handoff?.sent).length;
-    const state = (c) => (c.handoff?.sent ? ['green', 'Sent to the closer'] : c.handoff ? ['amber', 'Written, not sent yet'] : ['grey', 'Waiting for the setter']);
+    const posts = ['slack', 'discord'].filter((k) => A.links().some((l) => l.offer === o.id && l.service === k)).map((k) => LINKS[k].name);
+    const state = (c) => (c.handoff?.sent ? ['green', 'Sent to the closer'] : c.handoff ? ['amber', c.handoff.auto ? 'Written from the setter’s call, not sent yet' : 'Written, not sent yet'] : ['grey', 'Waiting for the setter']);
     page(`<div class="narrow mid"><h1 class="title">Handoffs</h1><section class="card pad mb"><div class="row"><h2>Booked calls</h2><span class="mute">Next two weeks · ${sent} of ${list.length} sent</span></div>
-      ${list.map((c) => { const [dot, l] = state(c); return `<div class="hand"><span class="mute num">${day(c.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.time ? ' · ' + clock(c.time) : ''}</span><b>${esc(c.prospect)}</b><span><i class="dot ${dot}"></i>${l}</span><span class="tools">${c.handoff ? `<button class="quiet" data-act="sendhand" data-id="${esc(c.id)}">${c.handoff.sent ? 'Copy again' : 'Copy and mark sent'}</button>` : ''}<button class="quiet" data-act="hand" data-id="${esc(c.id)}">${c.handoff ? 'Edit' : 'Write it'}</button></span></div>`; }).join('') || `<p class="empty">No calls booked in the next two weeks. Add one on <a class="blue" href="#/offers/${o.id}/today">Today</a>.</p>`}</section>
+      ${list.map((c) => { const [dot, l] = state(c); return `<div class="hand"><span class="mute num">${day(c.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.time ? ' · ' + clock(c.time) : ''}</span><b>${esc(c.prospect)}</b><span><i class="dot ${dot}"></i>${l}</span><span class="tools">${c.handoff ? `${posts.length ? `<button class="quiet" data-act="posthand" data-id="${esc(c.id)}">${c.handoff.sent ? 'Send again' : `Send to ${posts.join(' and ')}`}</button>` : ''}<button class="quiet" data-act="sendhand" data-id="${esc(c.id)}">${posts.length ? 'Copy' : c.handoff.sent ? 'Copy again' : 'Copy and mark sent'}</button>` : ''}<button class="quiet" data-act="hand" data-id="${esc(c.id)}">${c.handoff ? 'Edit' : 'Write it'}</button></span></div>`; }).join('') || `<p class="empty">No calls booked in the next two weeks. Add one on <a class="blue" href="#/offers/${o.id}/today">Today</a>.</p>`}</section>
       <section class="card pad row"><h2>Handoff form <span class="mute">${q.length} questions</span></h2><button class="pill line" data-act="questions" data-offer="${o.id}">Edit</button></section>
-      <p class="mute note2">Copying puts the handoff on your clipboard, ready to paste into Slack. Writing and sending them automatically needs Close and Slack connected.</p></div>`);
+      <p class="mute note2">${posts.length ? `Handoffs written from a setter’s call are posted to ${posts.join(' and ')} by themselves. You can also write one and send it.` : 'Copying puts the handoff on your clipboard, ready to paste.'} To have them written and posted for you, the king admin connects GoHighLevel or Close, Claude, and Slack or Discord on Integrations. The setter’s calls have to be recorded and transcribed there.</p></div>`);
   };
   ACT.hand = (d) => {
     const c = db.calls.find((x) => x.id === d.id), q = cfg(c.offer).questions;
@@ -349,6 +352,11 @@ Read it all before you're considered onboarded.
     const c = db.calls.find((x) => x.id === d.id);
     await copy([`Handoff: ${c.prospect}`, `${day(c.date, longDay)}${c.time ? ' at ' + clock(c.time) : ''}${c.closer ? ' with ' + c.closer : ''}`, c.phone, c.email, '', ...Object.entries(c.handoff.answers).map(([q, a]) => `${q}\n${a}\n`)].filter((x) => x != null).join('\n'), el);
     saveCall({ ...c, handoff: { ...c.handoff, sent: true } }); render();
+  };
+  ACT.posthand = async (d, el) => {
+    el.disabled = true; el.textContent = 'Sending…';
+    if (await A.saved()) try { await A.api('handoff', { id: d.id }); } catch (e) { alert(e.message); }
+    sync(true); render();
   };
   ACT.questions = (d) => openDialog('Handoff form', `<label class="wide">One question per line<textarea name="q" rows="14">${esc(cfg(d.offer).questions.join('\n'))}</textarea></label>`, (f) => { const q = lines(f.get('q')); if (!q.length) return 'Keep at least one question.'; if (!setCfg(d.offer, { questions: q })) return 'Not saved.'; });
 
@@ -442,15 +450,29 @@ Read it all before you're considered onboarded.
     whop: { name: 'Whop', how: 'In the client’s Whop dashboard, go to Developer, Account API Keys, Create. Allow payment:basic:read and member:email:read. Without the email one, payments can’t be matched to bookings.' },
     commas: { name: 'Commas', how: 'In the client’s Commas dashboard, go to Account, API Keys, and create a key. It only needs the checkout-sessions scope.' },
   };
-  const SERVICES = [
-    ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['GoHighLevel', 'Brings in leads, booked calls and pipeline stages', 'Add leads and calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page'], ['Discord', 'Posts handoffs to your Discord channel', 'Copy handoffs from the Handoffs page']]],
-    ['Funnel', [['Meta Ads', 'Brings in spend, CPM, CTR and clicks', 'Type them into Funnel metrics'], ['Typeform', 'Counts applications started and submitted', 'Type them into Funnel metrics'], ['VTurb', 'Tracks plays and how far people watch', 'Type them into Funnel metrics'], ['Trakyo', 'Shows which ad each lead came from', 'Not tracked yet']]],
-  ];
-  const payService = (o, [k, s]) => {
-    const l = A.links().find((x) => x.offer === o.id && x.service === k), n = db.payments.filter((p) => p.offer === o.id && p.source === k && p.amount).length;
-    const says = !l ? 'Brings in payments and refunds' : l.error ? `<span class="neg">${esc(l.error)}</span>` : l.ready ? `${num(n)} ${n === 1 ? 'payment' : 'payments'} in. Checked every 10 minutes while the portal is open` : `Bringing in past payments: ${num(n)} so far`;
-    const attrs = `data-offer="${o.id}" data-k="${k}"`;
-    return `<div class="service pay"><b><i class="dot ${!l ? 'grey' : l.error ? 'red' : l.ready ? 'green' : 'amber'}"></i>${s.name}</b><span>${says}</span><span class="mute">${l ? `Key ending ${esc(l.hint)}` : 'For now: add payments by hand'}</span><span class="tools">${l ? `<button class="quiet" data-act="paynow" ${attrs}>Update now</button><button class="quiet" data-act="paykey" ${attrs}>Replace key</button><button class="quiet" data-act="payoff" ${attrs}>Disconnect</button>` : `<button class="pill main" data-act="paykey" ${attrs}>Connect</button>`}</span></div>`;
+  const ONLY = ['only', 'Only these calendars', 'Leave empty for all of them', 'If some calendars aren’t sales calls, such as onboarding, type the words that are in the names of the ones that are. Separate them with commas.'];
+  // fields: [name, label, placeholder, help]. what: shown before connecting. now: how it works until then.
+  const LINKS = {
+    ...PAY,
+    calendly: { name: 'Calendly', what: 'Puts booked calls on Today', now: 'add calls by hand on Today', key: 'personal access token', how: 'In Calendly, go to Integrations & apps, API & webhooks, and make a personal access token with users:read and scheduled_events:read. Use an admin’s login, so it covers every closer.', fields: [ONLY] },
+    ghl: { name: 'GoHighLevel', what: 'Brings in booked calls, leads, dials and setter calls', now: 'add leads and calls by hand', key: 'private integration token', how: 'In the client’s sub-account, go to Settings, Private Integrations, Create. Allow View for Calendars, Calendar Events, Contacts, Conversation Messages, Users and Locations. It starts with pit-.', fields: [['location', 'Location ID', 'From the address bar, after /location/'], ONLY] },
+    close: { name: 'Close', what: 'Brings in booked calls, leads, dials and setter calls', now: 'add leads by hand and type in dials', key: 'API key', how: 'In Close, go to Settings, Developer, API Keys, and make one. Use a login that can see every lead and call. It starts with api_.', fields: [ONLY] },
+    fathom: { name: 'Fathom', what: 'Logs closing calls from the recording', now: 'log calls with the Log a call button', key: 'API key', how: 'In Fathom, go to User Settings, API Access, and make a key. It reads that person’s recordings and any shared with their team, so closers need to share theirs. Claude has to be connected too: it reads the call and picks the outcome.' },
+    slack: { name: 'Slack', what: 'Posts handoffs to your channel', now: 'copy handoffs from the Handoffs page', key: 'webhook URL', how: 'At api.slack.com/apps, create an app, turn on Incoming Webhooks, choose Add New Webhook and pick the handoffs channel. Connecting posts one short test message there.' },
+    discord: { name: 'Discord', what: 'Posts handoffs to your Discord channel', now: 'copy handoffs from the Handoffs page', key: 'webhook URL', how: 'In the handoffs channel, go to Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL. Connecting posts one short test message there.' },
+    claude: { name: 'Claude', what: 'Reads calls to log outcomes and write handoffs', now: 'log outcomes and write handoffs by hand', key: 'API key', how: 'At platform.claude.com, go to API Keys and create one, and add some credit under Billing. You only do this once: it covers every client. Expect roughly 10 cents for an hour-long call, charged by Anthropic.', shared: true },
+    meta: { name: 'Meta Ads', what: 'Brings in spend, CPM, CTR, clicks, hook rate and page visits', now: 'type them into Funnel metrics', key: 'access token', how: 'In Meta Business Settings, go to Users, System Users. Give one access to the client’s ad account, then generate a token with ads_read that never expires. Campaigns with “webinar” in the name count for the Webinar funnel, the rest for VSL.', fields: [['account', 'Ad account ID', 'The long number in Ads Manager']] },
+    typeform: { name: 'Typeform', what: 'Counts applications started and submitted', now: 'type them into Funnel metrics', key: 'personal access token', how: 'In Typeform, go to Settings, Personal tokens, and make one with Forms: Read and Responses: Read. A form with “webinar” in its name counts as webinar registrations.', fields: [['form', 'Application form link', 'Leave empty if it’s the only form']] },
+    vturb: { name: 'VTurb', what: 'Tracks VSL visits, plays and how far people watch', now: 'type them into Funnel metrics', key: 'API token', how: 'In VTurb, go to Settings, Analytics API, and copy the token.', fields: [['video', 'Sales video name', 'As it’s called in VTurb'], ['confirm', 'Confirmation video name', 'Optional']] },
+  };
+  const GROUPS = [['Calls', ['calendly', 'ghl', 'close', 'fathom', 'claude', 'slack', 'discord']], ['Funnel', ['meta', 'typeform', 'vturb']]];
+  const linkOf = (o, k) => A.links().find((x) => x.offer === (LINKS[k].shared ? '*' : o.id) && x.service === k);
+  const serviceRow = (o, k) => {
+    const s = LINKS[k], l = linkOf(o, k), pay = Object.hasOwn(PAY, k), push = ['slack', 'discord', 'claude'].includes(k), n = db.payments.filter((p) => p.offer === o.id && p.source === k && p.amount).length, has = (x) => !!linkOf(o, x);
+    const going = pay ? `${num(n)} ${n === 1 ? 'payment' : 'payments'} in. Checked every 10 minutes while the portal is open` : k === 'claude' ? 'Reading calls for every client' : push ? 'Handoffs are posted here' : k === 'fathom' && !has('claude') ? 'Reading recordings. Connect Claude to log outcomes from them' : ['ghl', 'close'].includes(k) && (has('calendly') || (k === 'close' && has('ghl'))) ? `Leads and dials. Booked calls come from ${has('calendly') ? 'Calendly' : 'GoHighLevel'}` : 'Checked every 10 minutes while the portal is open';
+    const says = !l ? s.what || 'Brings in payments and refunds' : l.error ? `<span class="neg">${esc(l.error)}</span>` : l.ready ? going : pay ? `Bringing in past payments: ${num(n)} so far` : 'Bringing in the last two weeks';
+    const attrs = `data-offer="${o.id}" data-k="${k}"`, word = k === 'slack' || k === 'discord' ? 'webhook' : 'key';
+    return `<div class="service pay"><b><i class="dot ${!l ? 'grey' : l.error ? 'red' : l.ready ? 'green' : 'amber'}"></i>${s.name}</b><span>${says}</span><span class="mute">${l ? `${l.extra?.label ? esc(l.extra.label) + ' · ' : ''}${word === 'key' ? 'Key' : 'Webhook'} ending ${esc(l.hint)}` : `For now: ${s.now || 'add payments by hand'}`}</span><span class="tools">${l ? `${push ? '' : `<button class="quiet" data-act="paynow" ${attrs}>Update now</button>`}<button class="quiet" data-act="paykey" ${attrs}>Replace ${word}</button><button class="quiet" data-act="payoff" ${attrs}>Disconnect</button>` : `<button class="pill main" data-act="paykey" ${attrs}>Connect</button>`}</span></div>`;
   };
   // People who paid but have no call under the same email or phone.
   function matchList(o) {
@@ -462,25 +484,29 @@ Read it all before you're considered onboarded.
   CHANGE.payer = (v, d) => { if (v) { setCfg(d.offer, { payers: { ...cfg(d.offer).payers, [d.k]: v } }); render(); } };
   const bringIn = async (d, now) => { try { const r = await bring(d.offer, d.k, now); if (r.error) alert(r.error); } catch (e) { alert(e.message); } await sync(true); };
   ACT.paynow = async (d, el) => { el.disabled = true; el.textContent = 'Updating…'; await bringIn(d, true); };
-  ACT.payoff = (d) => openDialog(`Disconnect ${PAY[d.k].name}?`, `<p class="mute wide">This deletes the saved key and removes ${PAY[d.k].name}’s payments from ${esc(clientOf(d.offer).name)}’s numbers. Nothing changes in ${PAY[d.k].name} itself. You can connect it again later.</p>`, async () => {
-    try { await A.api('disconnect', { offer: d.offer, service: d.k }); } catch (e) { return e.message; } sync(true);
-  }, '', 'Disconnect');
+  ACT.payoff = (d) => {
+    const n = LINKS[d.k].name, pay = Object.hasOwn(PAY, d.k), client = esc(clientOf(d.offer).name);
+    openDialog(`Disconnect ${n}?`, `<p class="mute wide">${pay ? `This deletes the saved key and removes ${n}’s payments from ${client}’s numbers.` : d.k === 'claude' ? 'This deletes the saved key for every client. Calls stop being logged and handoffs stop being written until you connect it again.' : ['slack', 'discord'].includes(d.k) ? `This deletes the saved webhook. ${client}’s handoffs stop being posted there.` : `This deletes the saved key and stops updates. Everything already brought in stays.`} Nothing changes in ${n} itself. You can connect it again later.</p>`, async () => {
+      try { await A.api('disconnect', { offer: d.offer, service: d.k }); } catch (e) { return e.message; } sync(true);
+    }, '', 'Disconnect');
+  };
   ACT.paykey = async (d) => {
     let setup; try { setup = await A.api('setup', {}); } catch (e) { return alert(e.message); }
-    const s = PAY[d.k];
+    const s = LINKS[d.k], old = linkOf(clientOf(d.offer), d.k)?.extra || {}, word = s.key || 'API key';
     if (!setup.ready) {
       return openDialog('One setup step first', `<p class="mute wide">Keys are encrypted with a secret that only Vercel holds. Add it once and it covers every client and service.</p>
         <ol class="wide steps"><li>In Vercel, open this project, then Settings, Environment Variables.</li><li>Add the name and value below and save.</li><li>Redeploy, then come back here and connect ${s.name}.</li></ol>
         <label class="wide">Name<input readonly value="CONNECTIONS_KEY"></label><label class="wide">Value<input readonly name="value" value="${esc(setup.value)}"></label><p class="mute wide">Don’t change it later, or every key has to be connected again.</p>`, () => {}, '', 'Done');
     }
-    openDialog(`Connect ${s.name}`, `<p class="mute wide">${s.how}</p><label class="wide">${s.name} API key<input name="key" type="password" autocomplete="off" spellcheck="false" autofocus></label><p class="mute wide">The key is tested, then encrypted. After that nobody can read it back, including you.</p>`, async (f) => {
-      try { await A.api('connect', { offer: d.offer, service: d.k, key: f.get('key') }); } catch (e) { return e.message; }
-      sync(true).then(() => bringIn(d));
+    openDialog(`Connect ${s.name}`, `<p class="mute wide">${s.how}</p><label class="wide">${s.name} ${word}<input name="key" type="password" autocomplete="off" spellcheck="false" autofocus></label>${(s.fields || []).map(([k, l, ph, help]) => `<label class="wide">${l}<input name="${k}" value="${esc(old[k] || '')}" placeholder="${ph}" autocomplete="off" spellcheck="false" maxlength="200"></label>${help ? `<p class="mute wide">${help}</p>` : ''}`).join('')}<p class="mute wide">The ${word} is tested, then encrypted. After that nobody can read it back, including you.</p>`, async (f) => {
+      try { await A.api('connect', { offer: d.offer, service: d.k, key: f.get('key'), extra: Object.fromEntries((s.fields || []).map(([k]) => [k, f.get(k)])) }); } catch (e) { return e.message; }
+      sync(true).then(() => (['slack', 'discord', 'claude'].includes(d.k) ? null : bringIn(d)));
     }, '', 'Connect');
   };
   clientPages.integrations = (o) => page(`<h1 class="title">Integrations</h1><p class="mute gapt">${ready(o.id).length ? 'Cash, units and AOV come from the payment services connected here. Cash typed in by hand is left out, so nothing counts twice.' : 'No payment service is connected yet, so cash is added by hand.'}</p>
-    <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.entries(PAY).map((x) => payService(o, x)).join('')}</section>${matchList(o)}
-    ${SERVICES.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map(([n, what, now]) => `<div class="service"><b><i class="dot grey"></i>${n}</b><span>${what}</span><span class="mute">For now: ${now[0].toLowerCase() + now.slice(1)}</span><span class="tag grey">Coming soon</span></div>`).join('')}</section>`).join('')}`);
+    <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.keys(PAY).map((k) => serviceRow(o, k)).join('')}</section>${matchList(o)}
+    ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${g === 'Funnel' ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
+    <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
 })();

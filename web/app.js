@@ -96,7 +96,7 @@
     const typing = dialog.open || App.editing || document.activeElement?.matches('input:not([type=checkbox]),textarea,select');
     if (stale && (force || !typing)) { stale = false; render(); }
   }
-  // Payment processors are read again every ten minutes while anyone has the portal open.
+  // Connected services are read again every ten minutes while anyone has the portal open.
   let links = [], reading = false;
   const bring = async (offer, service, now) => { let r; do { r = await api('sync', { offer, service, now }); now = false; } while (r.more); return r; };
   async function freshen() {
@@ -125,7 +125,8 @@
 
   // A client's calls with their cash. Once a processor is connected and has been read, its payments are the cash.
   let sums = { from: [], at: new Map() };
-  const ready = (id) => links.filter((l) => l.offer === id && l.ready).map((l) => l.service);
+  const PAYS = ['stripe', 'whop', 'commas'];
+  const ready = (id) => links.filter((l) => l.offer === id && l.ready && PAYS.includes(l.service)).map((l) => l.service);
   function sales(id) {
     const from = [db.calls, db.payments, db.settings, links];
     if (from.some((x, i) => x !== sums.from[i])) sums = { from, at: new Map() };

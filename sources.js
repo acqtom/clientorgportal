@@ -1,0 +1,282 @@
+// How to read each non-payment service. Nothing here touches the database: records.js decides what to save.
+// check(key, extra) proves the key works and returns what to show and remember. first(range) is where an update starts.
+// page(c, at) reads one step and returns what it found, plus the next step. c is { key, extra, known, calendar, memo }.
+const { Stop, need } = require('./stop.js');
+const { ZONE, get, list, pool, dayOf, clockOf, wall, dayStart, cents, str, low } = require('./common.js');
+const { addDays } = require('./web/calc.js');
+const reader = require('./reader.js');
+
+const base = (name, url) => process.env[name + '_URL'] || url;
+const ms = (v, zone) => { const t = typeof v === 'number' || /^\d{12,}$/.test(v) ? Number(v) : /(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? Date.parse(v) : v ? wall(String(v).replace(' ', 'T').slice(0, 19), zone) : NaN; return Number.isFinite(t) ? t : null; };
+const funnelOf = (name) => (/webinar/i.test(name || '') ? 'Webinar' : 'VSL'); // anything with “webinar” in its name belongs to the webinar funnel
+// The optional “only these calendars” box: a few words separated by commas.
+const wanted = (extra, name) => { const words = low(extra.only).split(',').map((x) => x.trim()).filter(Boolean); return !words.length || words.some((w) => low(name).includes(w)); };
+const meeting = (ref, at, o) => ({ ref, at, date: dayOf(at), time: clockOf(at), outcome: null, email: '', phone: '', ...o });
+const AHEAD = 60; // days of upcoming calls to bring in
+const span = (r) => ({ from: new Date(dayStart(r.from)).toISOString(), to: new Date(dayStart(addDays(r.today, AHEAD))).toISOString() });
+const through = (r, at) => (at.day < r.today ? { step: 'day', day: addDays(at.day, 1) } : { step: 'hand', after: '' });
+const bounds = (day) => [new Date(dayStart(day)).toISOString(), new Date(dayStart(addDays(day, 1)) - 1).toISOString()];
+const CONVERSATION = 60; // seconds: shorter calls aren't worth reading for a handoff
+
+const calendly = {
+  name: 'Calendly', access: 'Make a new token with users:read and scheduled_events:read.',
+  url: (p) => `${base('CALENDLY', 'https://api.calendly.com')}${p}`, auth: (key) => ({ Authorization: `Bearer ${key}` }),
+  async check(key) {
+    const me = (await get(this, this.url('/users/me'), this.auth(key))).resource || {}, try1 = (k, v) => get(this, this.url(`/scheduled_events?${new URLSearchParams({ [k]: v, count: 1 })}`), this.auth(key));
+    // An admin's token covers the whole team. Anyone else's covers only their own calls.
+    try { await try1('organization', me.current_organization); return { label: `${str(me.name)}, whole team`, scope: 'organization', uri: str(me.current_organization) }; } catch (e) { if (e.code !== 403) throw e; }
+    await try1('user', me.uri); return { label: `${str(me.name)}, only their own calls`, scope: 'user', uri: str(me.uri) };
+  },
+  first: (r) => ({ step: 'meet', ...span(r), cursor: '' }),
+  async page(c, at) {
+    const id = (uri) => /scheduled_events\/([\w-]+)/.exec(uri || '')?.[1];
+    const r = await get(this, this.url(`/scheduled_events?${new URLSearchParams({ [c.extra.scope]: c.extra.uri, min_start_time: at.from, max_start_time: at.to, sort: 'start_time:asc', count: 20, ...(at.cursor ? { page_token: at.cursor } : {}) })}`), this.auth(c.key));
+    const now = Date.now(), all = list(this, r.collection).filter((e) => wanted(c.extra, e.name) && ms(e.start_time)).filter((e) => {
+      const old = c.known.get('call:' + id(e.uri)), since = now - ms(e.start_time);
+      return !old || old.up !== e.updated_at || (since > 0 && since < 2 * 864e5); // no-shows are marked on the person, not the event
+    });
+    const meetings = (await pool(all, async (e) => {
+      const p = list(this, (await get(this, this.url(`/scheduled_events/${id(e.uri)}/invitees?count=10`), this.auth(c.key))).collection)[0]; if (!p) return null;
+      const host = e.event_memberships?.[0] || {}, qa = (p.questions_and_answers || []).find((q) => /phone|mobile|whatsapp|cell/i.test(q.question));
+      return meeting(id(e.uri), ms(e.start_time), {
+        prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: funnelOf(e.name), booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
+        outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
+      });
+    })).filter(Boolean);
+    return { meetings, next: r.pagination?.next_page_token ? { ...at, cursor: r.pagination.next_page_token } : null };
+  },
+};
+
+const ghl = {
+  name: 'GoHighLevel', access: 'Give the integration View access to Calendars, Calendar Events, Contacts, Conversation Messages, Users and Locations.',
+  fail(status) { if (status === 401 || status === 403) return `GoHighLevel refused that token. Check it, the location ID, and that the token has every permission. ${this.access}`; },
+  call: (key, path, q, body, version = '2021-07-28') => get(ghl, `${base('GHL', 'https://services.leadconnectorhq.com')}${path}${q ? '?' + new URLSearchParams(q) : ''}`, { Authorization: `Bearer ${key}`, Version: version }, body),
+  // GoHighLevel's public docs don't show this filter's exact spelling, so the other common one is tried if the first is refused.
+  async contacts(c, from, to, pageNo = 1, pageLimit = 100) {
+    const ask = (value) => ghl.call(c.key, '/contacts/search', null, { locationId: c.extra.location, page: pageNo, pageLimit, filters: [{ field: 'dateAdded', operator: 'range', value }], sort: [{ field: 'dateAdded', direction: 'desc' }] });
+    if (!c.memo.gt) try { return await ask({ gte: from, lte: to }); } catch (e) { if (![400, 422].includes(e.code)) throw e; c.memo.gt = true; }
+    return ask({ gt: from, lt: to });
+  },
+  messages(c, from, to, cursor) { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder: 'asc', ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
+  async calendars(c) { return list(ghl, (await ghl.call(c.key, '/calendars/', { locationId: c.extra.location }, null, '2021-04-15')).calendars); },
+  users(c) { return c.memo.users ??= ghl.call(c.key, '/users/', { locationId: c.extra.location }).then((r) => new Map(list(ghl, r.users).map((u) => [u.id, { name: str(u.name || `${u.firstName || ''} ${u.lastName || ''}`), email: low(u.email) }]))); },
+  person: (x = {}) => ({ name: str(x.name || x.contactName || [x.firstName, x.lastName].filter(Boolean).join(' ') || [x.firstNameLowerCase, x.lastNameLowerCase].filter(Boolean).join(' ') || x.email || x.phone), email: low(x.email), phone: str(x.phone) }),
+  contact: (c, id) => ((c.memo.people ??= new Map()).get(id) || (c.memo.people.set(id, ghl.call(c.key, `/contacts/${encodeURIComponent(id)}`).then((r) => ghl.person(r.contact), (e) => { if (e.code === 404 || e.code === 400) return ghl.person(); throw e; })), c.memo.people.get(id))),
+  async check(key, extra) {
+    need(/^[A-Za-z0-9]{10,40}$/.test(extra.location || ''), 'Add the location ID. It’s the code after /location/ in the address bar when you’re in the client’s sub-account.');
+    const c = { key, extra, memo: {} }, place = (await ghl.call(key, `/locations/${extra.location}`)).location || {}, now = Date.now(), [from, to] = bounds(dayOf(now));
+    const [all] = await Promise.all([ghl.calendars(c), ghl.users(c), ghl.contacts(c, from, to, 1, 1), ghl.messages(c, from, to)]);
+    if (all[0]) await ghl.call(key, '/calendars/events', { locationId: extra.location, calendarId: all[0].id, startTime: now, endTime: now + 864e5 }, null, '2021-04-15');
+    return { label: str(place.name), zone: str(place.timezone) };
+  },
+  first: (r) => ({ step: 'meet', ...span(r), i: 0 }),
+  async page(c, at, r) {
+    if (at.step === 'meet') {
+      const days = { step: 'day', day: r.from }; if (!c.calendar) return { next: days };
+      const all = (await ghl.calendars(c)).filter((x) => wanted(c.extra, x.name)).sort((a, b) => (a.id < b.id ? -1 : 1)), cal = all[at.i]; if (!cal) return { next: days };
+      const users = await ghl.users(c), zone = c.extra.zone || ZONE;
+      const events = list(ghl, (await ghl.call(c.key, '/calendars/events', { locationId: c.extra.location, calendarId: cal.id, startTime: Date.parse(at.from), endTime: Date.parse(at.to) }, null, '2021-04-15')).events).filter((e) => e.contactId && ms(e.startTime, zone));
+      const meetings = await pool(events, async (e) => {
+        const old = c.known.get('call:' + e.id)?.was, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await ghl.contact(c, e.contactId);
+        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, funnel: funnelOf(cal.name), booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
+      });
+      return { meetings, next: { ...at, i: at.i + 1 } };
+    }
+    const [from, to] = bounds(at.day), users = await ghl.users(c), leads = [], dials = [];
+    for (let n = 1; n <= 10; n++) {
+      const got = list(ghl, (await ghl.contacts(c, from, to, n)).contacts);
+      for (const x of got) { const t = ms(x.dateAdded); if (t && dayOf(t) === at.day) leads.push({ ref: x.id, at: t, owner: users.get(x.assignedTo) || {}, ...ghl.person(x) }); }
+      if (got.length < 100) break;
+    }
+    for (let cursor = '', n = 0; n < 30; n++) {
+      const r1 = await ghl.messages(c, from, to, cursor);
+      for (const x of list(ghl, r1.messages)) {
+        const t = ms(x.dateAdded), secs = Number(x.meta?.callDuration) || 0; if (!t || !x.contactId || dayOf(t) !== at.day) continue;
+        dials.push({ id: x.id, at: t, out: x.direction === 'outbound', secs, answered: ['completed', 'answered'].includes(x.meta?.callStatus) && secs >= 30, user: users.get(x.userId) || {}, lead: x.contactId }); // “completed” also covers voicemail, so very short ones don't count
+      }
+      cursor = r1.nextCursor; if (!cursor || !r1.messages.length) break;
+    }
+    await pool(dials.filter((d) => d.answered && d.secs >= CONVERSATION && !c.known.has('talk:' + d.id)), async (d) => { Object.assign(d, { who: await ghl.contact(c, d.lead) }); });
+    return { day: at.day, leads, dials, next: through(r, at) };
+  },
+  async transcript(c, id) {
+    let r; try { r = await ghl.call(c.key, `/conversations/locations/${c.extra.location}/messages/${encodeURIComponent(id)}/transcription`, null, null, '2021-04-15'); } catch (e) { if ([400, 404, 422].includes(e.code)) return ''; throw e; }
+    const all = Array.isArray(r) ? r : Array.isArray(r.transcriptions) ? r.transcriptions : r.transcript ? [r] : [];
+    return all.sort((a, b) => (a.startTime || 0) - (b.startTime || 0)).map((x) => `Speaker ${x.mediaChannel ?? ''}: ${x.transcript}`).join('\n');
+  },
+};
+
+const close = {
+  name: 'Close', access: 'Make the key with a user who can see all leads and calls.',
+  call: (key, path, q, body) => get(close, `${base('CLOSE', 'https://api.close.com')}/api/v1${path}${q ? '?' + new URLSearchParams(q) : ''}`, { Authorization: 'Basic ' + Buffer.from(key + ':').toString('base64') }, body),
+  users(c) { return c.memo.users ??= close.call(c.key, '/user/', { _limit: 100 }).then((r) => new Map(list(close, r.data).map((u) => [u.id, { name: str([u.first_name, u.last_name].filter(Boolean).join(' ')), email: low(u.email) }]))); },
+  person: (x = {}) => { const all = x.contacts || [], has = (k) => all.find((p) => p[k]?.length) || {}; return { name: str(x.display_name || x.name || all[0]?.name), email: low(has('emails').emails?.[0].email), phone: str(has('phones').phones?.[0].phone) }; },
+  lead: (c, id) => ((c.memo.people ??= new Map()).get(id) || (c.memo.people.set(id, close.call(c.key, `/lead/${encodeURIComponent(id)}/`, { _fields: 'id,display_name,contacts' }).then(close.person, (e) => { if (e.code === 404) return close.person(); throw e; })), c.memo.people.get(id))),
+  created: (c, from, to, cursor = null, _limit = 200) => close.call(c.key, '/data/search/', null, {
+    query: { type: 'and', queries: [{ type: 'object_type', object_type: 'lead' }, { type: 'field_condition', field: { type: 'regular_field', object_type: 'lead', field_name: 'date_created' }, condition: { type: 'moment_range', on_or_after: { type: 'fixed_utc', value: from }, before: { type: 'fixed_utc', value: to } } }] },
+    sort: [{ direction: 'asc', field: { type: 'regular_field', object_type: 'lead', field_name: 'date_created' } }], _fields: { lead: ['id', 'display_name', 'contacts', 'date_created', 'created_by'] }, _limit, cursor,
+  }),
+  async check(key) {
+    need(/^api_/.test(key), 'A Close API key starts with api_.');
+    const c = { key, memo: {} }, me = await close.call(key, '/me/'), [from, to] = bounds(dayOf(Date.now()));
+    await Promise.all([close.users(c), close.created(c, from, to, null, 1), close.call(key, '/activity/call/', { _limit: 1 }), close.call(key, '/activity/meeting/', { _limit: 1 })]);
+    return { label: str(me.organizations?.[0]?.name || me.email) };
+  },
+  first: (r) => ({ step: 'meet', ...span(r), skip: 0 }),
+  async page(c, at, r) {
+    if (at.step === 'meet') {
+      const days = { step: 'day', day: r.from }; if (!c.calendar) return { next: days };
+      const got = await close.call(c.key, '/activity/meeting/', { starts_at__gte: at.from, starts_at__lt: at.to, _limit: 50, _skip: at.skip }), users = await close.users(c);
+      const meetings = await pool(list(close, got.data).filter((m) => m.lead_id && ms(m.starts_at) && wanted(c.extra, m.title)), async (m) => {
+        const old = c.known.get('call:' + m.id)?.was, guest = (m.attendees || []).find((a) => !a.user_id) || {}, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await close.lead(c, m.lead_id);
+        return meeting(m.id, ms(m.starts_at), { prospect: old ? old.prospect : str(guest.name) || p.name, email: old ? old.email : low(guest.email) || p.email, phone: p.phone, host: users.get(m.user_id) || { name: str(m.user_name) }, funnel: funnelOf(m.title), booked: dayOf(ms(m.date_created) || Date.now()), outcome: ['canceled', 'declined-by-lead', 'declined-by-org'].includes(m.status) ? 'Cancelled' : null });
+      });
+      return { meetings, next: got.has_more ? { ...at, skip: at.skip + 50 } : days };
+    }
+    const [from, to] = bounds(at.day), users = await close.users(c), leads = [], dials = [];
+    for (let cursor = null, n = 0; n < 10; n++) {
+      const got = await close.created(c, from, new Date(Date.parse(to) + 1).toISOString(), cursor);
+      for (const x of list(close, got.data)) { const t = ms(x.date_created); if (t) leads.push({ ref: x.id, at: t, owner: users.get(x.created_by) || {}, ...close.person(x) }); }
+      cursor = got.cursor; if (!cursor) break;
+    }
+    for (let skip = 0; skip < 3000; skip += 100) {
+      const got = await close.call(c.key, '/activity/call/', { date_created__gte: from, date_created__lte: to, _limit: 100, _skip: skip, _fields: 'id,date_created,direction,disposition,duration,user_id,lead_id,remote_phone' });
+      for (const x of list(close, got.data)) { const t = ms(x.date_created); if (t && x.lead_id) dials.push({ id: x.id, at: t, out: x.direction === 'outbound', secs: x.duration || 0, answered: x.disposition === 'answered', user: users.get(x.user_id) || {}, lead: x.lead_id, phone: str(x.remote_phone) }); }
+      if (!got.has_more) break;
+    }
+    await pool(dials.filter((d) => d.answered && d.secs >= CONVERSATION && !c.known.has('talk:' + d.id)), async (d) => { const p = await close.lead(c, d.lead); d.who = { ...p, phone: d.phone || p.phone }; });
+    return { day: at.day, leads, dials, next: through(r, at) };
+  },
+  async transcript(c, id) {
+    const r = await close.call(c.key, `/activity/call/${encodeURIComponent(id)}/`, { _fields: 'id,recording_transcript' });
+    return (r.recording_transcript?.utterances || []).map((u) => `${u.speaker_label}${u.speaker_side ? ` (${u.speaker_side})` : ''}: ${u.text}`).join('\n');
+  },
+};
+
+const fathom = {
+  name: 'Fathom', access: 'Make a new API key in Fathom’s settings.',
+  call: (key, path) => get(fathom, `${base('FATHOM', 'https://api.fathom.ai')}/external/v1${path}`, { 'X-Api-Key': key }),
+  async check(key) { const r = await fathom.call(key, '/meetings'), by = list(fathom, r.items)[0]?.recorded_by; return { label: by ? `last recording by ${str(by.name)}` : 'no recordings yet' }; },
+  first: (r) => ({ step: 'list', from: new Date(dayStart(r.from)).toISOString(), cursor: '' }),
+  async page(c, at) {
+    const r = await fathom.call(c.key, `/meetings?${new URLSearchParams({ created_after: at.from, ...(at.cursor ? { cursor: at.cursor } : {}) })}`);
+    const recordings = list(fathom, r.items).map((m) => ({
+      id: String(m.recording_id), at: ms(m.scheduled_start_time) || ms(m.recording_start_time) || ms(m.created_at), title: str(m.meeting_title || m.title), url: /^https:\/\/([\w-]+\.)*fathom\.video\//.test(m.share_url || '') ? m.share_url : '',
+      by: { name: str(m.recorded_by?.name), email: low(m.recorded_by?.email) }, guests: (m.calendar_invitees || []).filter((p) => p.is_external).slice(0, 10).map((p) => ({ name: str(p.name), email: low(p.email) })),
+    })).filter((x) => x.at);
+    return { recordings, next: r.next_cursor ? { ...at, cursor: r.next_cursor } : { step: 'match' } };
+  },
+  async transcript(c, id) { return ((await fathom.call(c.key, `/recordings/${encodeURIComponent(id)}/transcript`)).transcript || []).map((x) => `${x.speaker?.display_name || 'Speaker'}: ${x.text}`).join('\n'); },
+};
+
+const meta = {
+  name: 'Meta Ads', access: 'The token needs ads_read, and its system user needs access to this ad account.',
+  fail(status, body) {
+    const n = body?.error?.code; if (n === 190) return 'Meta didn’t accept that token. It may have expired. Make a system user token that never expires.';
+    if ([10, 100, 200, 294].includes(n)) return `Meta wouldn’t open that ad account. Check the account ID. ${this.access}`;
+    if ([4, 17, 613, 80000, 80004].includes(n)) return 'Meta asked us to slow down. It will try again in a few minutes.';
+  },
+  call: (key, path, q) => get(meta, `${base('META', 'https://graph.facebook.com')}/v26.0/${path}?${new URLSearchParams(q)}`, { Authorization: `Bearer ${key}` }),
+  insights: (c, from, to, after) => meta.call(c.key, `act_${c.extra.account}/insights`, { level: 'campaign', time_increment: 1, time_range: JSON.stringify({ since: from, until: to }), fields: 'campaign_name,spend,impressions,inline_link_clicks,actions', limit: 500, ...(after ? { after } : {}) }),
+  async check(key, extra) {
+    const account = /(?:act[_=])?(\d{6,20})/.exec(extra.account || '')?.[1]; need(account, 'Add the ad account ID. It’s the long number next to the account’s name in Ads Manager.');
+    const a = await meta.call(key, `act_${account}`, { fields: 'name,currency' }), t = dayOf(Date.now());
+    need(a.currency === 'USD', `That ad account spends in ${str(a.currency)}. The portal only counts US dollars, so it can’t be added.`);
+    await meta.insights({ key, extra: { account } }, t, t); return { label: str(a.name), account };
+  },
+  first: (r) => ({ step: 'all', from: r.from, to: r.today }),
+  async page(c, at) {
+    const sums = new Map();
+    for (let after = '', n = 0; n < 20; n++) {
+      const r = await meta.insights(c, at.from, at.to, after);
+      for (const x of list(meta, r.data)) {
+        const k = `${funnelOf(x.campaign_name)}|${x.date_start}`, s = sums.get(k) || { spend: 0, shown: 0, clicks: 0, video: 0, visits: 0 }, act = (t) => Number((x.actions || []).find((a) => a.action_type === t)?.value) || 0;
+        s.spend += Number(x.spend) || 0; s.shown += Number(x.impressions) || 0; s.clicks += Number(x.inline_link_clicks) || 0; s.video += act('video_view'); s.visits += act('landing_page_view'); sums.set(k, s);
+      }
+      after = r.paging?.next && r.paging.cursors?.after; if (!after) break;
+    }
+    const share = (a, b, by) => (b ? cents(a / b * by) : null);
+    return { funnel: [...sums].flatMap(([k, s]) => [['meta', cents(s.spend)], ['clicks', s.clicks], ['visits', s.visits], ['cpm', share(s.spend, s.shown, 1000)], ['ctr', share(s.clicks, s.shown, 100)], ['hook', s.video ? share(s.video, s.shown, 100) : null]].map(([m, n]) => [`${k}|${m}`, n])), next: null };
+  },
+};
+
+const typeform = {
+  name: 'Typeform', access: 'Make a new token with Forms: Read and Responses: Read.',
+  call: (key, path, q) => get(typeform, `${base('TYPEFORM', 'https://api.typeform.com')}${path}?${new URLSearchParams(q)}`, { Authorization: `Bearer ${key}` }),
+  async check(key, extra) {
+    const all = list(typeform, (await typeform.call(key, '/forms', { page_size: 200 })).items), ids = [...new Set((extra.form || '').split(/[\s,]+/).filter(Boolean).map((x) => /(?:\/(?:to|form)\/)?([A-Za-z0-9]{5,12})(?:[/?#]|$)/.exec(x)?.[1] || x))];
+    const forms = ids.length ? ids.map((id) => all.find((f) => f.id === id)) : all;
+    need(forms.length, 'There are no forms in that Typeform account.'); need(forms.every(Boolean), 'That form isn’t in this Typeform account. Paste the link people open to fill it in.');
+    need(forms.length <= 5, `This account has ${forms.length} forms. Paste the link of the application form, so the others aren’t counted.`);
+    await typeform.call(key, `/forms/${forms[0].id}/responses`, { page_size: 1 });
+    return { label: forms.map((f) => str(f.title)).join(', ').slice(0, 200), forms: forms.map((f) => ({ id: f.id, title: str(f.title) })) };
+  },
+  first: (r) => ({ step: 'all', from: r.from }),
+  async page(c, at) {
+    const out = new Map(), add = (form, at1, m) => { const t = ms(at1), day = t && dayOf(t); if (!day || day < at.from) return; const k = `${funnelOf(form.title)}|${day}|${m}`; out.set(k, (out.get(k) || 0) + 1); }, since = new Date(dayStart(at.from)).toISOString().slice(0, 19);
+    const read = async (form, type) => {
+      const all = new Map();
+      for (let before = '', n = 0; n < 10; n++) {
+        const items = list(typeform, (await typeform.call(c.key, `/forms/${form.id}/responses`, { response_type: type, page_size: 1000, since, ...(before ? { before } : {}) })).items), had = all.size;
+        for (const x of items) all.set(x.token, x);
+        if (items.length < 1000 || all.size === had) break; before = items.at(-1).token;
+      }
+      return [...all.values()];
+    };
+    for (const form of c.extra.forms) {
+      const done = await read(form, 'completed'); for (const x of done) { add(form, x.submitted_at, 'submitted'); if (funnelOf(form.title) === 'VSL') add(form, x.landed_at, 'started'); }
+      if (funnelOf(form.title) === 'VSL') { const seen = new Set(done.map((x) => x.token)); for (const x of await read(form, 'started')) if (!seen.has(x.token)) add(form, x.landed_at, 'started'); }
+    }
+    return { funnel: [...out], next: null };
+  },
+};
+
+const vturb = {
+  name: 'VTurb', access: 'Make a new token under Settings, Analytics API.',
+  call: (key, path, body) => get(vturb, `${base('VTURB', 'https://analytics.vturb.net')}${path}`, { 'X-Api-Token': key, 'X-Api-Version': 'v1' }, body),
+  days: (c, id, from, to) => vturb.call(c.key, '/sessions/stats_by_day', { player_id: id, start_date: `${from} 00:00:00`, end_date: `${to} 23:59:59`, timezone: ZONE }),
+  async check(key, extra) {
+    const all = list(vturb, await vturb.call(key, '/players/list')), names = all.slice(0, 8).map((p) => str(p.name)).join(', ');
+    const find = (v, what) => { const x = low(v), hit = all.filter((p) => low(p.id) === x || low(p.name) === x), near = hit.length ? hit : all.filter((p) => low(p.name).includes(x)); need(near.length === 1, near.length ? `More than one video matches “${str(v)}”. Type its full name.` : `There’s no video called “${str(v)}”. Yours include: ${names}.`); return near[0]; };
+    need(all.length, 'There are no videos in that VTurb account.'); need(extra.video || all.length === 1, `Type the name of the sales video. Yours include: ${names}.`);
+    const main = extra.video ? find(extra.video) : all[0], thanks = extra.confirm ? find(extra.confirm) : null, t = dayOf(Date.now());
+    list(vturb, await vturb.days({ key }, main.id, t, t)); return { label: str(main.name), player: main.id, ...(thanks ? { thanks: thanks.id } : {}) };
+  },
+  first: (r) => ({ step: 'all', from: r.from, to: r.today }),
+  async page(c, at) {
+    const day = (x) => str(x.date_key).slice(0, 10), rate = (n) => (n == null ? null : cents(Math.min(100, n))), out = [];
+    for (const x of list(vturb, await vturb.days(c, c.extra.player, at.from, at.to))) {
+      const seen = x.total_viewed_device_uniq ?? x.total_viewed, played = x.total_started_device_uniq ?? x.total_started;
+      out.push([`VSL|${day(x)}|vslVisits`, seen], [`VSL|${day(x)}|play`, seen ? rate(played / seen * 100) : null], [`VSL|${day(x)}|engage`, played ? rate(x.engagement_rate) : null]);
+    }
+    if (c.extra.thanks) for (const x of list(vturb, await vturb.days(c, c.extra.thanks, at.from, at.to))) out.push([`VSL|${day(x)}|confirm`, x.total_started ? rate(x.engagement_rate) : null]);
+    return { funnel: out, next: null };
+  },
+};
+
+// ---------- places to post ----------
+async function send(s, url, body) {
+  let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10000) }); } catch { throw new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); }
+  if (!r.ok) throw new Stop(400, r.status === 429 ? `${s.name} asked us to slow down. Try again in a minute.` : `${s.name} didn’t accept that webhook. It may have been deleted. Make a new one and replace it here.`);
+}
+const hello = (name) => `Handoffs for ${name} will be posted here by the paidcoaching.com portal.`;
+// Only the real Slack and Discord addresses are accepted, so a saved webhook can't point the server anywhere else.
+const slack = {
+  name: 'Slack', push: true, keyName: 'webhook',
+  url(key) { const m = /^https:\/\/hooks\.slack\.com(\/services\/[A-Za-z0-9/]{20,100})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://hooks.slack.com/services/.'); return base('SLACK', 'https://hooks.slack.com') + m[1]; },
+  async check(key, extra, client) { await send(this, this.url(key), { text: hello(client) }); return {}; },
+  post(key, title, text) { const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); return send(this, this.url(key), { text: `*${safe(title)}*\n${safe(text)}` }); },
+};
+const discord = {
+  name: 'Discord', push: true, keyName: 'webhook',
+  url(key) { const m = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com(\/api\/webhooks\/\d{10,30}\/[\w-]{30,120})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://discord.com/api/webhooks/.'); return base('DISCORD', 'https://discord.com') + m[1]; },
+  async check(key, extra, client) { await send(this, this.url(key), { content: hello(client).slice(0, 1900), allowed_mentions: { parse: [] } }); return {}; },
+  async post(key, title, text) { // Discord takes 2,000 characters at a time
+    let part = `**${title}**`; const parts = [];
+    for (const line of text.split('\n').flatMap((l) => l.match(/.{1,1800}/gs) || [''])) { if (part.length + line.length > 1900) { parts.push(part); part = line; } else part += '\n' + line; }
+    for (const content of [...parts, part]) await send(this, this.url(key), { content, allowed_mentions: { parse: [] } });
+  },
+};
+const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
+
+module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
