@@ -191,7 +191,7 @@ img.badge{object-fit:cover;padding:0}
 .rail .add{border:1px dashed var(--mute);width:30px;height:30px;border-radius:9px;margin:5px}
 .side .brand .badge{width:26px;height:26px;font-size:12px;border-radius:8px}
 .side .brand span:last-child{overflow:hidden;text-overflow:ellipsis}
-.side .brand+nav{padding-top:8px}
+.sidehead+nav{padding-top:8px}
 .quiet{font-size:13px;color:var(--mid);white-space:nowrap}
 .quiet:hover{color:var(--ink);text-decoration:underline}
 .blue{color:var(--blue-ink)}.pos{color:var(--green);font-weight:500}.neg{color:var(--red);font-weight:500}
@@ -268,7 +268,7 @@ dialog{max-height:calc(100vh - 40px);overflow-y:auto}
 @media(max-width:1000px){
   .rail{display:flex;position:static;height:auto;flex-direction:row;padding:6px 10px;border-right:0}.rail hr{display:none}.rail .clients{flex-direction:row;overflow-x:auto}
   .three,.halves,.hub{grid-template-columns:minmax(0,1fr)}.four{grid-template-columns:1fr 1fr}.funnel{grid-template-columns:1fr}
-  .lead,.hand,.service,.service.pay,.service.match{grid-template-columns:1fr 1fr}.asset{grid-template-columns:1fr;gap:6px}.side .brand+nav{padding-top:8px}
+  .lead,.hand,.service,.service.pay,.service.match{grid-template-columns:1fr 1fr}.asset{grid-template-columns:1fr;gap:6px}.sidehead+nav{padding-top:8px}
 }
 @media(max-width:640px){.donut{flex-direction:column;align-items:flex-start}.paybar{grid-template-columns:1fr 1fr}.paybar .track{grid-row:2;grid-column:1/-1}.offerbox .in{width:100%}.top strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.four{padding:18px;gap:16px}.four .big{font-size:27px}.bar.row{flex-wrap:wrap}}
 .band,.unit{flex:none}.fm .row{gap:8px}
@@ -335,3 +335,9 @@ dialog .form{padding:12px 20px 0}dialog .error{margin:6px 20px}dialog .actions{p
 .menu a,.menu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:13.5px;font-weight:500}
 .menu a:hover,.menu a:focus-visible{background:var(--bg)}.menu button{color:var(--red)}.menu button:hover,.menu button:focus-visible{background:var(--red-bg)}
 .pill.main.red{background:#c93a44;box-shadow:0 1px 2px rgba(150,30,40,.35)}
+/* collapsible side bar */
+.sidehead{display:flex;align-items:center;gap:4px;margin-bottom:8px}.sidehead .brand{flex:1;min-width:0;margin:0}.sidehead .brand span{white-space:nowrap}
+.fold{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--mute)}.fold:hover{background:var(--bg);color:var(--ink)}.fold svg.i{width:16px;height:16px}
+.top .fold{display:none;margin-left:-8px}.top .fold+strong{margin-right:auto}
+@media(min-width:1001px){.noside{grid-template-columns:57px minmax(0,1fr)}.noside .side{display:none}.noside .top .fold{display:grid}}
+@media(max-width:1000px){.fold{display:none}}

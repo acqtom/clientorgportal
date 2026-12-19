@@ -42,6 +42,7 @@
     search: '<circle cx="7" cy="7" r="4.500"/><path d="m10.500 10.500 3.500 3.500"/>', down: '<path d="M8 2v8M4.500 7 8 10.500 11.500 7M3 13.500h10"/>', mail: '<rect x="1.500" y="3.500" width="13" height="9" rx="1.500"/><path d="m2 4.500 6 4.500 6-4.500"/>',
     target: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r=".500"/>',
   };
+  ICON.side = '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>';
   const icon = (n) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
   const badge = (o) => (o.logo ? `<img class="badge" src="${esc(o.logo)}" alt="">` : `<span class="badge">${esc(o.name[0].toUpperCase())}</span>`);
 
@@ -170,7 +171,7 @@
     const onRail = (x) => (x ? 'class="on" aria-current="true"' : '');
     const nav = (offer ? CLIENT_NAV : NAV).filter(([g]) => me.owner || g !== 'Admin').map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([h, l, i]) => `<a href="#/${offer ? `offers/${offer.id}/` : ''}${h}" ${l === name ? 'class="on" aria-current="page"' : ''}>${icon(i)}${l}</a>`).join('')}`).join('');
     document.title = `${title} · ${P.brand}`;
-    $('#app').innerHTML = `<div class="shell">
+    $('#app').innerHTML = `<div class="shell ${load('side', true) ? '' : 'noside'}">
       <aside class="rail" aria-label="Clients">
         <a href="#/" ${onRail(!offer && r !== 'sales-boards')} aria-label="Home" title="Home">${icon('home')}</a><hr>
         <div class="clients">${db.clients.map((o) => `<a href="#/offers/${o.id}/today" data-client="${o.id}" ${onRail(o === offer)} aria-label="${esc(o.name)}" title="${esc(o.name)}">${badge(o)}</a>`).join('')}
@@ -180,8 +181,8 @@
         <button data-act="theme" aria-label="Switch light or dark" title="Switch light or dark">${icon('sun')}</button>
         <button data-act="password" aria-label="${esc(me.name)}: change your password" title="${esc(me.name)}: change your password"><span class="badge me">${esc(me.name[0] || '?')}</span></button>
       </aside>
-      <aside class="side">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22">${esc(P.brand)}</a>`}<nav aria-label="Main">${nav}</nav></aside>
-      <div class="panel"><div class="top"><strong>${esc(title)}</strong><div class="tools">${offer ? `<button class="pill main" data-act="call" data-offer="${offer.id}">${icon('phone')}Log a call</button>` : ''}<button class="quiet" data-act="signout">Sign out</button></div></div><main class="page ${name === 'Home' ? 'home' : ''}"></main></div></div>`;
+      <aside class="side"><div class="sidehead">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22"><span>${esc(P.brand)}</span></a>`}<button class="fold" data-act="side" aria-label="Hide the side bar" title="Hide the side bar">${icon('side')}</button></div><nav aria-label="Main">${nav}</nav></aside>
+      <div class="panel"><div class="top"><button class="fold" data-act="side" aria-label="Show the side bar" title="Show the side bar">${icon('side')}</button><strong>${esc(title)}</strong><div class="tools">${offer ? `<button class="pill main" data-act="call" data-offer="${offer.id}">${icon('phone')}Log a call</button>` : ''}<button class="quiet" data-act="signout">Sign out</button></div></div><main class="page ${name === 'Home' ? 'home' : ''}"></main></div></div>`;
     view();
     $('.panel').scrollTop = scroll;
     if (focus) $$('[data-act],[data-change]', $('#app')).find((el) => sign(el) === focus)?.focus({ preventScroll: true });
@@ -471,6 +472,8 @@
   // ---------- events ----------
   const ACT = {
     theme() { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; save('theme', t); },
+    // Only hides it, without redrawing, so nothing being typed is lost.
+    side() { const off = $('.shell').classList.toggle('noside'); save('side', !off); $(off ? '.top .fold' : '.side .fold').focus({ preventScroll: true }); dispatchEvent(new Event('resize')); },
     async signout() { await queue; try { await api('logout', {}); location.replace('/login'); } catch (e) { alert(e.message); } },
     oldfile() {
       const a = document.createElement('a'), old = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, load(k, EMPTY[k])]));
