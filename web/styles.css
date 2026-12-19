@@ -296,7 +296,7 @@ dialog .form{padding:12px 20px 0}dialog .error{margin:6px 20px}dialog .actions{p
 .picks{border:0;padding:0;margin:0;display:grid;gap:8px}.picks legend{font-size:13px;font-weight:500;padding:0 0 8px}.picks label{font-weight:400}.picks input{margin:0 8px 0 0;vertical-align:-2px}
 .gate{background:var(--bg)}.signin{width:min(400px,calc(100vw - 32px));padding:30px 28px;display:grid;justify-items:center;gap:6px}.signin .title{font-size:20px;margin-top:8px}.signin .form{width:100%;text-align:left;margin-top:18px}.signin .error{margin:4px 0}.signin .pill{width:100%;height:38px;justify-content:center}.signin #help{margin-top:10px}
 .tools.end{justify-content:flex-end;gap:14px}.wrap{white-space:normal}.head+.mute{margin-top:6px}
-.member [data-act=edit],.member [data-act=editchecks],.member [data-act=targets],.member details:has([data-form=goal]),.member [data-act=questions]{display:none}.member [data-act=band]{pointer-events:none}
+.member [data-act=edit],.member [data-act=editchecks],.member [data-act=countries],.member [data-act=targets],.member details:has([data-form=goal]),.member [data-act=questions]{display:none}.member [data-act=band]{pointer-events:none}
 .member .page a[href$="/team"]{pointer-events:none;color:inherit}
 
 /* ---------- layout: white menu, slim top bar, calm centred pages ---------- */
@@ -433,6 +433,7 @@ select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,butto
 .ticks span{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}.ticks small{color:var(--mute);font-size:12px}
 .ehead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:13px}#events .mute{margin-top:8px}
 .rows button:focus-visible,.ticks input:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:10px}.ticks input:focus-visible{outline-offset:2px;border-radius:3px}
-.lead{grid-template-columns:254px 1.1fr 1.2fr 1.6fr auto}.lead .tools{gap:8px;flex-wrap:nowrap}.lead .pill{white-space:nowrap}.lead a.pill{display:inline-flex;align-items:center}.lead:first-of-type{border-top:1px solid var(--line)}h2 .mute{font-weight:400;font-size:12.5px;margin-left:6px}
-@media(max-width:900px){.lead{grid-template-columns:1fr 1fr}.lead .tools{grid-column:1/-1}}
+.lead{grid-template-columns:1.1fr 1.2fr 1.6fr 130px 236px}.lead .tools{gap:8px;flex-wrap:nowrap;justify-content:flex-end}.lead .pill{white-space:nowrap}.lead a.pill{display:inline-flex;align-items:center}.lead:first-of-type{border-top:1px solid var(--line)}h2 .mute{font-weight:400;font-size:12.5px;margin-left:6px}
+@media(max-width:900px){.lead{grid-template-columns:1fr 1fr}.lead .tools{grid-column:1/-1;justify-content:flex-start}}
 .sheet th small{display:block;font-size:11.5px;font-weight:400;color:var(--mute);margin-top:2px;white-space:nowrap}.sheet thead tr:last-child th{color:var(--mid)}.sheet th.g{border:0;padding:8px 4px 4px}.sheet th.g span{display:block;padding-bottom:8px;border-bottom:2px solid var(--field-line)}.sheet th.setter span{border-color:var(--blue)}.sheet th.closer span{border-color:#7a52dd}
+.ticks label>small{margin-left:auto}

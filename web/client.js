@@ -23,10 +23,24 @@
     a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // ---------- countries ----------
+  // Phone codes of the countries a lead can qualify from. Any other country is never shown.
+  const QUALIFIED = { 1: 'USA and Canada', 61: 'Australia', 64: 'New Zealand', 44: 'United Kingdom', 353: 'Ireland', 355: 'Albania', 376: 'Andorra', 43: 'Austria', 32: 'Belgium', 387: 'Bosnia and Herzegovina', 359: 'Bulgaria', 385: 'Croatia', 357: 'Cyprus', 420: 'Czechia', 45: 'Denmark', 372: 'Estonia', 358: 'Finland', 33: 'France', 49: 'Germany', 350: 'Gibraltar', 30: 'Greece', 36: 'Hungary', 354: 'Iceland', 39: 'Italy', 383: 'Kosovo', 371: 'Latvia', 423: 'Liechtenstein', 370: 'Lithuania', 352: 'Luxembourg', 356: 'Malta', 373: 'Moldova', 377: 'Monaco', 382: 'Montenegro', 31: 'Netherlands', 389: 'North Macedonia', 47: 'Norway', 48: 'Poland', 351: 'Portugal', 40: 'Romania', 378: 'San Marino', 381: 'Serbia', 421: 'Slovakia', 386: 'Slovenia', 34: 'Spain', 46: 'Sweden', 41: 'Switzerland', 380: 'Ukraine' };
+  const OTHERS = { 973: 'Bahrain', 375: 'Belarus', 55: 'Brazil', 852: 'Hong Kong', 91: 'India', 972: 'Israel', 81: 'Japan', 965: 'Kuwait', 60: 'Malaysia', 52: 'Mexico', 968: 'Oman', 63: 'Philippines', 974: 'Qatar', 7: 'Russia and Kazakhstan', 966: 'Saudi Arabia', 65: 'Singapore', 27: 'South Africa', 82: 'South Korea', 90: 'Turkey', 971: 'United Arab Emirates' };
+  // These share +1 with the USA and Canada: the Caribbean, Bermuda and the Dominican Republic.
+  const NOT_US = /^1(242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876)/;
+  // True, false, or null when the number doesn't say which country it is.
+  const qualifies = (phone, codes) => {
+    const raw = String(phone || '').trim(), n = raw.replace(/\D/g, '').replace(/^00/, ''); if (n.length < 7) return null;
+    const full = /^(\+|00)/.test(raw) ? n : n.length === 10 && /^[2-9]/.test(n) ? '1' + n : n.length === 11 && n[0] === '1' ? n : null; if (!full) return null;
+    return !NOT_US.test(full) && codes.some((c) => full.startsWith(c));
+  };
+
   // ---------- per-client settings ----------
   const DEFAULT = {
     // The checklist on Today, in order: who does it, the step, and when.
     steps: [['setter', 'Groupchat', 'On the call'], ['setter', 'Confirmation page', 'On the call'], ['closer', 'Closer vid', 'On the call'], ['setter', 'Resource #1', '3 h after'], ['setter', 'Resource #2', '7 PM day before'], ['closer', 'Morning asset', '9 AM call day'], ['closer', 'Prep text', '2 h before'], ['closer', 'Prep text + video', '20 min before'], ['call', 'Handoff', ''], ['call', 'Confirmed', '']],
+    countries: Object.keys(QUALIFIED),
     kill: {}, targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
     questions: window.QUESTIONS,
     pay: {
@@ -135,7 +149,8 @@
     const status = (c) => `<td class="c">${off(c) ? '' : `<button class="tick un" data-act="tick" data-id="${esc(c.id)}" data-k="cleared" aria-pressed="${open(c)}" aria-label="Unconfirmed: ${esc(c.prospect)}" title="${open(c) ? 'No handoff yet. Click to untick' : ''}" ${due(c) ? '' : 'disabled'}>${open(c) ? '✓' : ''}</button>`}</td>`;
     const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
       ${status(c)}${off(c) ? (s.steps.length ? `<td colspan="${s.steps.length}"></td>` : '') : s.steps.map(([g, l]) => tick(c, g, l)).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
-    const leads = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5).sort((a, b) => cameIn(b) - cameIn(a)), kill = s.kill[d] || [];
+    // A lead someone typed in by hand has no CRM link, and always shows.
+    const waiting = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5), leads = waiting.filter((l) => !l.link || qualifies(l.phone, s.countries) !== false).sort((a, b) => cameIn(b) - cameIn(a)), kill = s.kill[d] || [];
     const rep = (p) => {
       const mySteps = s.steps.filter(([w]) => w === p.role), own = callsFor(o.id).filter((c) => c.date === d && !off(c) && c[p.role] === p.name), want = own.length * mySteps.length;
       const got = own.reduce((n, c) => n + mySteps.filter(([w, l]) => ticked(c, `${w}:${l}`)).length, 0);
@@ -148,8 +163,8 @@
       ${killOpen ? `<section class="card pad mb"><h2 class="blue">Daily Kill List</h2>${kill.map((k, i) => `<div class="task"><label><input type="checkbox" data-change="killdone" data-offer="${o.id}" data-day="${d}" data-i="${i}" ${k.done ? 'checked' : ''}><span class="${k.done ? 'struck' : ''}">${esc(k.text)}</span></label><button class="quiet" data-act="killdel" data-offer="${o.id}" data-day="${d}" data-i="${i}" aria-label="Remove ${esc(k.text)}">Remove</button></div>`).join('')}<form class="inline" data-form="kill" data-offer="${o.id}" data-day="${d}"><input name="text" placeholder="What has to get done?" aria-label="New task" maxlength="200"><button class="pill main">Add</button></form></section>` : ''}
       <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time${timed ? '<small>&nbsp;</small>' : ''}</th><th class="l">Prospect${timed ? '<small>&nbsp;</small>' : ''}</th>${label('Unconfirmed')}${s.steps.map(([, l, when]) => label(l, when)).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
         <div class="row under"><span class="mute">${live.length} ${live.length === 1 ? 'call' : 'calls'}${list.length - live.length ? ` · ${list.length - live.length} cancelled or rescheduled` : ''}</span><button class="quiet" data-act="addcall" data-offer="${o.id}" data-date="${d}">+ Add a call</button></div></section>
-      <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every new lead has been called'} <span class="mute">Last 24 hours</span></h2><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></div>
-        ${leads.slice(0, 200).map((l) => `<div class="lead"><span class="tools">${/^https:\/\//.test(l.link || '') ? `<a class="pill line" href="${esc(l.link)}" target="_blank" rel="noopener" aria-label="Open ${esc(l.name)} in the CRM">Open in CRM</a>` : ''}<button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Mark as called</button></span><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span></div>`).join('')}${leads.length > 200 ? `<p class="mute gapt">And ${leads.length - 200} more.</p>` : ''}</section>
+      <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every qualified lead has been called'} <span class="mute">Last 24 hours${waiting.length > leads.length ? ` · ${waiting.length - leads.length} from other countries hidden` : ''}</span></h2><span class="tools"><button class="quiet" data-act="countries" data-offer="${o.id}">Edit countries</button><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></span></div>
+        ${leads.slice(0, 200).map((l) => `<div class="lead"><b>${esc(l.name)}</b><span>${l.phone ? `<a class="blue" href="tel:${esc(l.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(l.phone)}</a>` : '<span class="mute">No phone</span>'}</span><span>${l.email ? `<a href="mailto:${esc(encodeURIComponent(l.email).replace('%40', '@'))}">${icon('mail')}${esc(l.email)}</a>` : '<span class="mute">No email</span>'}</span><span class="mute">${esc(l.at)}</span><span class="tools">${/^https:\/\//.test(l.link || '') ? `<a class="pill line" href="${esc(l.link)}" target="_blank" rel="noopener" aria-label="Open ${esc(l.name)} in the CRM">Open in CRM</a>` : ''}<button class="pill" data-act="called" data-id="${esc(l.id)}" aria-label="Mark ${esc(l.name)} as called">Mark as called</button></span></div>`).join('')}${leads.length > 200 ? `<p class="mute gapt">And ${leads.length - 200} more.</p>` : ''}</section>
       <section class="card scroll"><h2 class="blue inset">Team · ${d === t ? 'Today' : day(d)}</h2>${o.team.length ? `<table><thead><tr><th>Rep</th><th class="l">Seat</th><th class="l">Calls</th><th class="l">Assets sent</th><th class="l">Numbers</th><th>Day</th></tr></thead><tbody>${o.team.filter((p) => !person || p.name === person).map(rep).join('')}</tbody></table>` : `<p class="empty">Nobody on the team yet. <a class="blue" href="#/offers/${o.id}/team">Add someone</a></p>`}</section>`);
   };
   ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
@@ -168,6 +183,12 @@
       const bad = steps.findIndex(([w, l]) => !['setter', 'closer', 'call'].includes(w) || !l); if (bad >= 0) return `Line ${bad + 1} should look like: Setter | Groupchat | On the call`;
       if (new Set(steps.map(([w, l]) => w + ':' + l)).size < steps.length) return 'Two steps have the same name. Give each one its own.';
       if (!setCfg(d.offer, { steps })) return 'Not saved.';
+    });
+  };
+  ACT.countries = (d) => {
+    const on = cfg(d.offer).countries, box = ([c, n]) => `<label><input type="checkbox" name="c" value="${c}" ${on.includes(c) ? 'checked' : ''}><span><b>${n}</b></span><small>+${c}</small></label>`, group = (title, x) => `<div class="wide"><div class="ehead"><b>${title}</b></div><div class="ticks">${Object.entries(x).sort((a, b) => a[1].localeCompare(b[1])).map(box).join('')}</div></div>`;
+    openDialog('Qualified countries', `<p class="mute wide">Only leads with a phone number from a ticked country show in the list on Today. Leads with no phone number show too.</p>${group('USA, Canada, Europe, Australia, New Zealand', QUALIFIED)}${group('Other countries', OTHERS)}`, (f) => {
+      const countries = f.getAll('c'); if (!countries.length) return 'Tick at least one country.'; if (!setCfg(d.offer, { countries })) return 'Not saved.';
     });
   };
   ACT.addlead = (d) => openDialog('Add a lead', '<label class="wide">Name<input name="name" autofocus></label><label>Phone<input name="phone" type="tel"></label><label>Email<input name="email" type="email"></label>', (f) => {
