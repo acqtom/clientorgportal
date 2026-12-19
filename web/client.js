@@ -475,7 +475,7 @@ Read it all before you're considered onboarded.
     typeform: { name: 'Typeform', what: 'Counts applications started and submitted', now: 'type them into Funnel metrics', key: 'personal access token', how: 'In Typeform, go to Settings, Personal tokens, and make one with Forms: Read and Responses: Read.', fields: [['form', 'Application form link', 'Leave empty if it’s the only form']] },
     vturb: { name: 'VTurb', what: 'Tracks VSL visits, plays and how far people watch', now: 'type them into Funnel metrics', key: 'API token', how: 'In VTurb, go to Settings, Analytics API, and copy the token.', fields: [['video', 'Sales video name', 'As it’s called in VTurb'], ['confirm', 'Confirmation video name', 'Optional']] },
   };
-  const GROUPS = [['Calls', ['calendly', 'ghl', 'close', 'fathom', 'claude', 'slack', 'discord']], ['Funnel', ['meta', 'typeform', 'vturb']]];
+  const GROUPS = [['Sales team', ['calendly', 'ghl', 'close', 'fathom']], ['Front end / funnel', ['meta', 'typeform', 'vturb']], ['Organisation', ['claude', 'slack', 'discord']]];
   const linkOf = (o, k) => A.links().find((x) => x.offer === (LINKS[k].shared ? '*' : o.id) && x.service === k);
   const PUSH = ['slack', 'discord', 'claude'], wordOf = (k) => (k === 'slack' || k === 'discord' ? 'webhook' : 'key');
   const serviceRow = (o, k) => {
@@ -539,7 +539,7 @@ Read it all before you're considered onboarded.
   };
   clientPages.integrations = (o) => page(`<h1 class="title">Integrations</h1><p class="mute gapt">${ready(o.id).length ? 'Cash, units and AOV come from the payment services connected here. Cash typed in by hand is left out, so nothing counts twice.' : 'No payment service is connected yet, so cash is added by hand.'}</p>
     <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.keys(PAY).map((k) => serviceRow(o, k)).join('')}</section>${matchList(o)}
-    ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${g === 'Funnel' ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
+    ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
     <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
