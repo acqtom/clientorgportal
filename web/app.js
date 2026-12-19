@@ -254,6 +254,12 @@
   const spread = (n, parts) => [...new Set(Array.from({ length: parts }, (_, i) => Math.round(i * (n - 1) / (parts - 1))))];
 
   // ---------- home ----------
+  // someone on two offers counts once: matched by email, or by name where an email is missing
+  function repCount() {
+    const all = db.clients.flatMap((o) => o.team).map((p) => ({ name: p.name.trim().toLowerCase(), email: (p.email || '').trim().toLowerCase() }));
+    const withEmail = all.filter((p) => p.email), named = new Set(withEmail.map((p) => p.name));
+    return new Set(withEmail.map((p) => p.email)).size + new Set(all.filter((p) => !p.email && !named.has(p.name)).map((p) => p.name)).size;
+  }
   let shownDay;
   function homePage() {
     const t = shownDay = today(), first = t.slice(0, 8) + '01';
@@ -272,7 +278,7 @@
       <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
         <div class="clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
       <div class="row sec first"><h2>This month</h2><span class="mute">All offers combined · ${rangeText(first, t)}</span></div>
-      <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}</div>
+      <div class="stats six">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}${stat('Offers', num(db.clients.length), 'Client accounts right now')}${stat('Sales reps', num(repCount()), 'Closers and setters across all offers')}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(now.cash)}</span> ${delta(now.cash, prev.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
       <div class="row sec"><h2>Offers</h2><span class="mute">This month</span></div>
