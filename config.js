@@ -1,14 +1,9 @@
 // Everything you are likely to edit lives here.
 window.PORTAL = {
   brand: 'paidcoaching.com',
-  user: 'Tom',
   // "Today" and every "this month" figure use the reporting timezone.
   reportingTimezone: 'America/New_York',
   clock: { city: 'Auckland', timezone: 'Pacific/Auckland' },
-  // The clients a new browser starts with. After that, add and edit them in the portal itself.
-  offers: [
-    { id: 'investors-blueprint', name: 'Investors Blueprint', team: [{ name: 'Ben', role: 'closer' }, { name: 'Alonzo', role: 'setter' }] },
-  ],
   playbooks: [
     { title: 'Webinar Funnel Playbook', url: 'https://docs.google.com/document/d/1_XWl4jcu_oHG84HjCU44L3ULDZc8jb7vS1KBj6kuiOw/edit' },
     { title: 'Selling To Rich People Playbook', url: 'https://docs.google.com/document/d/1d_brw2S_8pzZtoEN8NYqdetil1IYlwyjexSTdNGGWWE/edit' },

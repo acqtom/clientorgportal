@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · paidcoaching.com</title>
+<link rel="icon" href="assets/logo-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<main class="gate">
+  <form class="card signin" method="post" novalidate>
+    <img src="assets/logo-icon.png" alt="" width="44" height="44">
+    <h1 class="title">Sign in to paidcoaching.com</h1>
+    <p class="mute" id="note">Invite only. Use the email you were invited with.</p>
+    <div class="form">
+      <label class="wide">Email<input name="email" type="email" autocomplete="username" autofocus></label>
+      <label class="wide"><span id="pwlabel">Password</span><input name="password" type="password" autocomplete="current-password"></label>
+    </div>
+    <p class="error" role="alert"></p>
+    <button class="pill main">Sign in</button>
+    <p class="mute" id="help">Forgot your password? Ask your admin for a new link.</p>
+  </form>
+</main>
+<script src="login.js"></script>
+</body>
+</html>

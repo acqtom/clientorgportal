@@ -5,7 +5,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dialog = $('#dialog');
 
-  // ---------- storage (this browser only) ----------
+  // ---------- saved in this browser: theme and projection numbers ----------
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem('pc:' + k)) ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem('pc:' + k, JSON.stringify(v)); return true; } catch { alert('This browser would not save that change.'); return false; } };
 
@@ -42,16 +42,71 @@
     search: '<circle cx="7" cy="7" r="4.500"/><path d="m10.500 10.500 3.500 3.500"/>', down: '<path d="M8 2v8M4.500 7 8 10.500 11.500 7M3 13.500h10"/>', mail: '<rect x="1.500" y="3.500" width="13" height="9" rx="1.500"/><path d="m2 4.500 6 4.500 6-4.500"/>',
     target: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r=".500"/>',
   };
+  // Filled versions for the menu.
+  const SOLID = {
+    home: '<path d="M8 1.600 1.600 7.200V14h4.600v-4h3.600v4h4.600V7.200z"/>', chart: '<rect x="1.800" y="8" width="3.200" height="6" rx="1"/><rect x="6.400" y="2" width="3.200" height="12" rx="1"/><rect x="11" y="5" width="3.200" height="9" rx="1"/>',
+    trend: '<path d="M10 3h4.500v4.500l-1.600-1.600-4.400 4.400-2.800-2.500-3.300 3.600-1.300-1.300 4.600-4.900 2.800 2.500 3.100-3.100z"/>', book: '<path d="M4.600 1.500H13.500v8.700H4.900a1.300 1.300 0 0 0 0 2.600h8.600v1.700H4.700a2.700 2.700 0 0 1-2.700-2.700V4.100a2.600 2.600 0 0 1 2.600-2.600z"/>',
+    check: '<path fill-rule="evenodd" d="M8 1.400a6.600 6.600 0 1 0 0 13.200A6.600 6.600 0 0 0 8 1.400zm3.500 5.100L7.300 10.900 4.600 8.300l1.100-1.200 1.600 1.500 3.100-3.200z"/>', list: '<path fill-rule="evenodd" d="M4 1.500h8A1.500 1.500 0 0 1 13.500 3v10a1.500 1.500 0 0 1-1.500 1.500H4A1.500 1.500 0 0 1 2.500 13V3A1.500 1.500 0 0 1 4 1.500zM5 5v1.300h6V5zm0 3v1.300h6V8zm0 3v1.300h4V11z"/>',
+    star: '<path d="m8 1.200 2.100 4.300 4.700.700-3.400 3.300.800 4.700L8 12l-4.200 2.200.800-4.700L1.200 6.200l4.700-.700z"/>', filter: '<path d="M1.500 2h13L10 8.200v5L6 14.600V8.200z"/>',
+    dollar: '<path fill-rule="evenodd" d="M3 3h10a1.700 1.700 0 0 1 1.700 1.700v6.600A1.700 1.700 0 0 1 13 13H3a1.700 1.700 0 0 1-1.700-1.700V4.700A1.700 1.700 0 0 1 3 3zm5 2.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"/>', folder: '<path d="M1.500 3.800A1.300 1.300 0 0 1 2.800 2.500h3l1.600 1.800h5.800a1.300 1.300 0 0 1 1.300 1.300v6.600a1.300 1.300 0 0 1-1.300 1.300H2.800a1.300 1.300 0 0 1-1.300-1.300z"/>',
+    link: '<path d="m8 1.500 7 3.200-7 3.200-7-3.200zM3.300 7.300 8 9.400l4.700-2.100v3.600C11.300 12.300 9.700 13 8 13s-3.300-.700-4.700-2.100z"/>', send: '<path d="M14.700 1.300 1 6.500l5.200 2.300L11 5 7.200 9.800 9.500 15z"/>',
+    people: '<circle cx="5.800" cy="5" r="2.800"/><path d="M.800 13.500c0-6 10-6 10 0z"/><circle cx="11.500" cy="5.800" r="2.100"/><path d="M12 13.500h3.300c0-3.200-1.700-4.600-4-4.500.500 1.200.700 2.700.700 4.500z"/>', sun: '<path d="M6.900 1h2.200l.3 1.700 1.100.500 1.500-1 1.500 1.500-1 1.500.500 1.100 1.700.300v2.200l-1.700.3-.5 1.100 1 1.500-1.500 1.500-1.500-1-1.100.500-.3 1.700H6.900l-.3-1.700-1.100-.5-1.500 1-1.500-1.500 1-1.500-.5-1.100L1.300 9.100V6.900l1.700-.3.500-1.100-1-1.500L4 2.500l1.500 1 1.100-.5zM8 5.700a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600z" fill-rule="evenodd"/>',
+    plug: '<path d="M4.700 1h1.600v3h3.400V1h1.600v3H13v3.500a4.800 4.800 0 0 1-4.200 4.700V15H7.200v-2.800A4.800 4.800 0 0 1 3 7.500V4h1.700z"/>',
+  };
+  const solid = (n) => `<svg class="i solid" viewBox="0 0 16 16" aria-hidden="true">${SOLID[n]}</svg>`;
   const icon = (n) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
   const badge = (o) => (o.logo ? `<img class="badge" src="${esc(o.logo)}" alt="">` : `<span class="badge">${esc(o.name[0].toUpperCase())}</span>`);
 
   // ---------- state ----------
-  // Everything the client pages share. put() saves first and only then updates what is on screen.
-  const DEFAULTS = { clients: P.offers, calls: [], ended: {}, entries: {}, funnel: {}, leads: [], settings: {} };
-  const db = {};
-  const pull = (k) => { db[k] = load(k, DEFAULTS[k]); if (k === 'calls') db.calls = db.calls.map(C.normalise); };
-  Object.keys(DEFAULTS).forEach(pull);
-  const put = (k, v) => save(k, v) && ((db[k] = v), true);
+  // Everything the client pages share lives on the server. put() updates the screen at once and sends only what changed.
+  const EMPTY = { clients: [], calls: [], leads: [], ended: {}, entries: {}, funnel: {}, settings: {} };
+  const db = structuredClone(EMPTY);
+  let version = 0, queue = Promise.resolve(), waiting = 0, failed = false, failures = 0, stale = false;
+  async function api(name, body) {
+    const r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    if (r?.status === 401) location.replace('/login');
+    const out = await r?.json().catch(() => null);
+    if (!r?.ok) throw Error(out?.error || 'The portal can’t be reached. Check your connection.');
+    return out;
+  }
+  // One row per record. Settings are split by section, so two people editing different sections don't clash.
+  const rows = (k, v) => new Map(Array.isArray(v) ? v.map((x) => [x.id, x]) : k === 'settings' ? Object.entries(v).flatMap(([o, s]) => Object.entries(s).map(([n, x]) => [`${o}|${n}`, x])) : Object.entries(v));
+  function put(k, v) {
+    const was = rows(k, db[k]), now = rows(k, v);
+    const set = [...now].filter(([id, x]) => x !== was.get(id) && x !== undefined && JSON.stringify(x) !== JSON.stringify(was.get(id))).map(([id, x]) => [k, id, x]);
+    const del = [...was.keys()].filter((id) => !now.has(id)).map((id) => [k, id]);
+    db[k] = v;
+    if (!set.length && !del.length) return true;
+    waiting++;
+    queue = queue.then(async () => {
+      if (failed) return; // a later change may depend on the one that failed
+      try { const r = await api('save', { set, del }); if (r.version === version + 1) version = r.version; } catch (e) { failed = e.message; failures++; }
+    }).then(async () => {
+      if (--waiting || !failed) return;
+      const why = failed; failed = false; version = 0;
+      alert(`Your last change wasn’t saved. ${why}`);
+      await sync(true);
+    });
+    return true;
+  }
+  // Resolves to false if anything in the queue was refused.
+  const saved = async () => { const n = failures; while (waiting) await queue; return n === failures; };
+  // Picks up what other people changed, without redrawing over something being typed.
+  async function sync(force) {
+    if (waiting) return;
+    let r; try { r = await api('data', { version }); } catch { return force === 'first' ? Promise.reject() : undefined; }
+    if (waiting) return;
+    if (r.items) {
+      Object.assign(db, structuredClone(EMPTY)); version = r.version; me = r.user; stale = true;
+      for (const [k, id, v] of r.items) {
+        if (Array.isArray(db[k])) db[k].push(k === 'calls' ? C.normalise(v) : v);
+        else if (k === 'settings') { const [o, n] = id.split('|'); (db.settings[o] ??= {})[n] = v; } else db[k][id] = v;
+      }
+    }
+    const typing = dialog.open || App.editing || document.activeElement?.matches('input:not([type=checkbox]),textarea,select');
+    if (stale && (force || !typing)) { stale = false; render(); }
+  }
+  let me = { name: '', email: '', owner: false };
   const newId = () => crypto.getRandomValues(new Uint32Array(2)).join('-');
   let standards = load('standards', {});
   const inputs = { vsl: { ...C.EXAMPLES.vsl, ...load('vsl', {}) }, webinar: { ...C.EXAMPLES.webinar, ...load('webinar', {}) } };
@@ -78,48 +133,44 @@
     ['General', [['', 'Home', 'home'], ['sales-boards', 'Sales boards', 'chart']]],
     ['Growth', [['projections', 'Projections', 'trend']]],
     ['Library', [['playbooks', 'Playbooks', 'book']]],
+    ['Admin', [['people', 'People', 'people']]],
   ];
   const CLIENT_NAV = [
     ['', [['today', 'Today', 'check'], ['dashboard', 'Dashboard', 'chart'], ['calls', 'Logged calls', 'list'], ['scorecards', 'Scorecards', 'star'], ['funnel', 'Funnel metrics', 'filter']]],
     ['Resources', [['payments', 'Payment links', 'dollar'], ['assets', 'Client assets', 'folder'], ['hub', 'Rep Hub', 'link'], ['handoffs', 'Handoffs', 'send'], ['tracker', 'Client Tracker', 'people']]],
     ['Admin', [['team', 'Team', 'sun'], ['integrations', 'Integrations', 'plug']]],
   ];
-  const clientPages = {}; // filled in by client.js and funnel.js
+  const clientPages = {}, pages = {}; // filled in by client.js, funnel.js and people.js
   const route = () => location.hash.replace(/^#\/?/, '');
   let shownRoute;
   // Redrawing replaces every element, so this finds the one that had focus.
   const sign = (el) => (el?.dataset && (el.dataset.act || el.dataset.change) ? JSON.stringify({ ...el.dataset }) : '');
 
   function render() {
-    if (load('signedOut', false)) {
-      document.title = P.brand;
-      $('#app').innerHTML = `<main class="gate"><img src="assets/logo-icon.png" alt="" width="56" height="56"><h1 class="title">${esc(P.brand)}</h1><p class="mute">You’re signed out.</p><button class="pill main" data-act="signin">Continue as ${esc(P.user)}</button></main>`;
-      return;
-    }
     const r = route(), scroll = r === shownRoute ? $('.panel')?.scrollTop || 0 : 0;
     const focus = r === shownRoute && sign(document.activeElement);
     if (r !== shownRoute) App.editing = null;
     shownRoute = r;
     const [, id, sub = 'today'] = r.match(/^offers\/([^/]+)(?:\/(\w+))?$/) || [];
-    const offer = db.clients.find((o) => o.id === id && clientPages[sub]);
-    const pages = { 'sales-boards': ['Sales boards', salesPage], projections: ['Projections', projectionsPage], playbooks: ['Playbooks', playbooksPage] };
-    const [name, view] = offer ? [CLIENT_NAV.flatMap((g) => g[1]).find((x) => x[0] === sub)[1], () => clientPages[sub](offer)] : pages[r] || ['Home', homePage];
+    const offer = db.clients.find((o) => o.id === id && Object.hasOwn(clientPages, sub) && (me.owner || !['team', 'integrations'].includes(sub)));
+    Object.assign(pages, { 'sales-boards': ['Sales boards', salesPage], projections: ['Projections', projectionsPage], playbooks: ['Playbooks', playbooksPage] });
+    const [name, view] = offer ? [CLIENT_NAV.flatMap((g) => g[1]).find((x) => x[0] === sub)[1], () => clientPages[sub](offer)] : (Object.hasOwn(pages, r) && (r !== 'people' || me.owner) && pages[r]) || ['Home', homePage];
     const title = offer ? `${offer.name} · ${name}` : name;
     const onRail = (x) => (x ? 'class="on" aria-current="true"' : '');
-    const nav = (offer ? CLIENT_NAV : NAV).map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([h, l, i]) => `<a href="#/${offer ? `offers/${offer.id}/` : ''}${h}" ${l === name ? 'class="on" aria-current="page"' : ''}>${icon(i)}${l}</a>`).join('')}`).join('');
+    const nav = (offer ? CLIENT_NAV : NAV).filter(([g]) => me.owner || g !== 'Admin').map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([h, l, i]) => `<a href="#/${offer ? `offers/${offer.id}/` : ''}${h}" ${l === name ? 'class="on" aria-current="page"' : ''}>${solid(i)}${l}</a>`).join('')}`).join('');
     document.title = `${title} · ${P.brand}`;
     $('#app').innerHTML = `<div class="shell">
       <aside class="rail" aria-label="Clients">
         <a href="#/" ${onRail(!offer && r !== 'sales-boards')} aria-label="Home" title="Home">${icon('home')}</a><hr>
         <div class="clients">${db.clients.map((o) => `<a href="#/offers/${o.id}/today" ${onRail(o === offer)} aria-label="${esc(o.name)}" title="${esc(o.name)}">${badge(o)}</a>`).join('')}
-        <button class="add" data-act="addclient" aria-label="Add a client" title="Add a client">${icon('plus')}</button></div>
+        ${me.owner ? `<button class="add" data-act="addclient" aria-label="Add a client" title="Add a client">${icon('plus')}</button>` : ''}</div>
         <a href="#/sales-boards" ${onRail(r === 'sales-boards')} aria-label="All sales boards" title="All sales boards">${icon('grid')}</a>
         <div class="gap"></div>
         <button data-act="theme" aria-label="Switch light or dark" title="Switch light or dark">${icon('sun')}</button>
-        <span class="badge me" title="${esc(P.user)}">${esc(P.user[0])}</span>
       </aside>
-      <aside class="side">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22">${esc(P.brand)}</a>`}<nav aria-label="Main">${nav}</nav></aside>
-      <div class="panel"><div class="top"><strong>${esc(title)}</strong><div class="tools">${offer ? `<button class="pill main" data-act="call" data-offer="${offer.id}">${icon('phone')}Log a call</button>` : ''}<button class="quiet" data-act="signout">Sign out</button></div></div><main class="page"></main></div></div>`;
+      <aside class="side">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22">${esc(P.brand)}</a>`}${offer ? `<button class="pill line create" data-act="call" data-offer="${offer.id}">${icon('plus')}Log a call</button>` : ''}<nav aria-label="Main">${nav}</nav>
+        <div class="foot2"><button data-act="password" title="Change your password"><span class="badge me">${esc(me.name[0] || '?')}</span><span>${esc(me.name)}</span></button><button class="quiet" data-act="signout">Sign out</button></div></aside>
+      <div class="panel"><main class="page"></main></div></div>`;
     view();
     $('.panel').scrollTop = scroll;
     if (focus) $$('[data-act],[data-change]', $('#app')).find((el) => sign(el) === focus)?.focus({ preventScroll: true });
@@ -206,7 +257,7 @@
       return `<tr><td><a class="who" href="#/offers/${o.id}/today">${badge(o)}${esc(o.name)}</a></td>${[usd(s.cash), usd(s.revenue), s.deals, pct(s.showRate), pct(s.closeRate)].map((x) => `<td class="num">${x}</td>`).join('')}</tr>`;
     };
     $('.page').innerHTML = `
-      <div class="row hello"><div><p class="mute">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(P.user)}.</h1></div>
+      <div class="row hello"><div><p class="mute">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}</h1></div>
         <div class="card clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
       <div class="row sec first"><h2>This month</h2><span class="mute">Your offers · ${rangeText(first, t)}</span></div>
       <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Revenue', now.revenue, by(prev.revenue), true, delta(now.revenue, prev.revenue))}${rates(now)}</div>
@@ -279,8 +330,9 @@
     dialog.setAttribute('aria-labelledby', 'dt');
     $('form', dialog).onsubmit = (e) => {
       e.preventDefault();
-      const error = onSubmit(new FormData(e.target));
-      if (error) $('.error', dialog).textContent = error; else { dialog.close(); render(); }
+      const form = e.target, done = (error) => { if (!form.isConnected) return; form.inert = false; if (error) $('.error', dialog).textContent = error; else { dialog.close(); render(); } };
+      const result = onSubmit(new FormData(form));
+      if (result instanceof Promise) { form.inert = true; result.then(done); } else done(result);
     };
     dialog.showModal();
   }
@@ -408,8 +460,11 @@
   // ---------- events ----------
   const ACT = {
     theme() { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; save('theme', t); },
-    signout() { save('signedOut', true); render(); },
-    signin() { save('signedOut', false); render(); },
+    async signout() { await queue; try { await api('logout', {}); location.replace('/login'); } catch (e) { alert(e.message); } },
+    oldfile() {
+      const a = document.createElement('a'), old = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, load(k, EMPTY[k])]));
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(old)], { type: 'application/json' })); a.download = 'portal-data.json'; a.click();
+    },
     close() { dialog.close(); },
     dates: datesDialog,
     shift(d) {
@@ -435,14 +490,16 @@
   });
   const FORMS = {};
   document.addEventListener('submit', (e) => { const d = e.target.dataset; if (d.form) { e.preventDefault(); FORMS[d.form](new FormData(e.target), d); } });
-  // Another tab saved something: pick it up instead of overwriting it later.
-  addEventListener('storage', (e) => {
-    const k = e.key?.replace('pc:', '');
-    if (!(k in DEFAULTS)) return;
-    pull(k);
-    if (!dialog.open && !App.editing) render();
-  });
+  setInterval(() => { if (!document.hidden) sync(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  addEventListener('beforeunload', (e) => { if (waiting) e.preventDefault(); });
   addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
   addEventListener('resize', () => $$('.chart').forEach((el) => el.redraw?.()));
-  const App = window.App = { $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
+  // Opened as a file there is no server to sign in to, so all this offers is the data the old version saved.
+  async function start() {
+    if (location.protocol !== 'file:') { try { await sync('first'); document.body.classList.toggle('member', !me.owner); } catch { $('#app').innerHTML = '<main class="gate"><p>The portal can’t be reached. Check your connection, then reload.</p></main>'; } return; }
+    const has = localStorage.getItem('pc:clients') || localStorage.getItem('pc:calls') || localStorage.getItem('pc:settings') || localStorage.getItem('pc:entries') || localStorage.getItem('pc:funnel') || localStorage.getItem('pc:leads');
+    $('#app').innerHTML = `<main class="gate"><h1 class="title">The portal now needs a sign-in</h1><p class="mute">Start it, then open <a class="blue" href="http://localhost:4100">http://localhost:4100</a>.</p>${has ? '<p class="mute">This browser has data from the old version. Download it, then bring it in on the People page.</p><button class="pill main" data-act="oldfile">Download old data</button>' : ''}</main>`;
+  }
+  const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
 })();

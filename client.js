@@ -290,7 +290,7 @@
     };
     page(`<form class="card pad narrow" data-form="assets" data-offer="${o.id}"><div class="row"><h1 class="title">Client Assets</h1><div class="tools">${edit ? '<button type="button" class="pill line" data-act="stopedit">Cancel</button><button class="pill main">Save</button>' : '<button type="button" class="pill main" data-act="edit" data-k="assets">Edit</button>'}</div></div>
       <div class="asset"><span>Offer Name</span><div>${esc(o.name)} ${copyBtn(o.name)}</div></div>
-      ${ASSETS.map(([g, list, login]) => `${g ? `<h2 class="group">${g}</h2>` : ''}${login && edit ? '<p class="mute">Saved as plain text in this browser. Keep important passwords in a password manager.</p>' : ''}${list.map((l) => `<div class="asset"><span>${l}</span><div>${field(l, login)}</div></div>`).join('')}`).join('')}</form>`);
+      ${ASSETS.map(([g, list, login]) => `${g ? `<h2 class="group">${g}</h2>` : ''}${login && edit ? '<p class="mute">Everyone invited to this client can see and copy these. They are stored unencrypted on the server.</p>' : ''}${list.map((l) => `<div class="asset"><span>${l}</span><div>${field(l, login)}</div></div>`).join('')}`).join('')}</form>`);
   };
   FORMS.assets = (f, d) => {
     const out = {};
@@ -432,7 +432,7 @@ Read it all before you're considered onboarded.
     ['Calls', [['Calendly', 'Puts booked calls on Today', 'Add calls by hand on Today'], ['Close', 'Brings in leads, dials and answered calls', 'Add leads on Today and type dials into Scorecards'], ['Fathom', 'Drafts the call log from the recording', 'Log calls with the Log a call button'], ['Slack', 'Posts handoffs to your channel', 'Copy handoffs from the Handoffs page']]],
     ['Funnel', [['Meta Ads', 'Brings in spend, CPM, CTR and clicks', 'Type them into Funnel metrics'], ['Typeform', 'Counts applications started and submitted', 'Type them into Funnel metrics'], ['VTurb', 'Tracks plays and how far people watch', 'Type them into Funnel metrics'], ['Trakyo', 'Shows which ad each lead came from', 'Not tracked yet']]],
   ];
-  clientPages.integrations = () => page(`<h1 class="title">Integrations</h1><p class="mute gapt">Nothing is connected yet. Connecting these needs a server to hold the account keys safely, so for now each number is added by hand.</p>
+  clientPages.integrations = () => page(`<h1 class="title">Integrations</h1><p class="mute gapt">Nothing is connected yet, so for now each number is added by hand.</p>
     ${SERVICES.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map(([n, what, now]) => `<div class="service"><b><i class="dot grey"></i>${n}</b><span>${what}</span><span class="mute">For now: ${now[0].toLowerCase() + now.slice(1)}</span><span class="tag grey">Not connected</span></div>`).join('')}</section>`).join('')}`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf };
