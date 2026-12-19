@@ -175,7 +175,6 @@
     const text = money ? usdShort(value).slice(1) : value;
     return `<section class="card stat"><h3>${label}</h3><div class="big num ${text.length > 7 ? 'long' : ''}">${money ? '<sup>$</sup>' : ''}${text}</div><p class="mute">${note} ${change}</p></section>`;
   };
-  const rates = (t) => stat('Show rate', pct(t.showRate), `${t.firstShown} of ${t.firstDone} first calls`) + stat('Close rate on pitched', pct(t.closeRate), `${t.deals} of ${t.pitched} offers made`);
 
   function niceMax(n) {
     if (n <= 0) return 1000;
@@ -239,6 +238,7 @@
     const days = C.daysInMonth(t);
     const running = (from, n) => { const to = C.addDays(from, n - 1); let sum = 0; return C.buckets(every, from, to, 'Daily').map((b) => (sum += b.cash)); };
     const cur = running(first, +t.slice(8)), old = running(lastFirst, C.daysInMonth(lastFirst)).slice(0, days);
+    const aov = (s) => (s.deals ? s.revenue / s.deals : 0);
     const by = (v) => `${usdShort(v)} by ${day(lastSame)}`;
     const offerRow = (o) => {
       const s = C.stats(callsFor(o.id), first, t);
@@ -247,8 +247,8 @@
     $('.page').innerHTML = `
       <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
         <div class="clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
-      <div class="row sec first"><h2>This month</h2><span class="mute">Your offers · ${rangeText(first, t)}</span></div>
-      <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Revenue', now.revenue, by(prev.revenue), true, delta(now.revenue, prev.revenue))}${rates(now)}</div>
+      <div class="row sec first"><h2>This month</h2><span class="mute">All offers combined · ${rangeText(first, t)}</span></div>
+      <div class="stats">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average deal size', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No deals closed yet')}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(now.cash)}</span> ${delta(now.cash, prev.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
       <div class="row sec"><h2>Offers</h2><span class="mute">This month</span></div>
