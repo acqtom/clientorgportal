@@ -1,11 +1,15 @@
 // Starts a real server on a throwaway database and checks who can do what.
 const test = require('node:test'), assert = require('node:assert/strict');
-const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { spawn } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
 
 test('sign-in, invites and access', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-'));
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, DATA_DIR: dir, PORT: '0', OWNER_NAME: 'Boss', OWNER_EMAIL: 'Boss@x.co', OWNER_PASSWORD: 'boss-password' } });
-  t.after(() => { child.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+  // A stand-in for the email service.
+  const mail = []; let refuse = false;
+  const box = http.createServer((req, res) => { let b = ''; req.on('data', (d) => { b += d; }); req.on('end', () => { mail.push({ auth: req.headers.authorization, ...JSON.parse(b) }); res.writeHead(refuse ? 403 : 200); res.end('{}'); }); });
+  await new Promise((r) => box.listen(0, '127.0.0.1', r));
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, DATA_DIR: dir, PORT: '0', OWNER_NAME: 'Boss', OWNER_EMAIL: 'Boss@x.co', OWNER_PASSWORD: 'boss-password', RESEND_API_KEY: 'key', MAIL_FROM: 'Portal <hi@x.co>', RESEND_URL: `http://127.0.0.1:${box.address().port}`, ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}) } });
+  t.after(() => { child.kill(); box.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const base = await new Promise((ok, no) => { let out = ''; child.stdout.on('data', (d) => { out += d; const m = out.match(/http:\/\/localhost:\d+/); if (m) ok(m[0]); }); child.stderr.on('data', (d) => { out += d; }); child.on('exit', () => no(Error(out))); });
   const post = async (name, body, cookie = '', headers = {}) => {
     const r = await fetch(`${base}/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie, ...headers }, body: JSON.stringify(body) });
@@ -15,7 +19,7 @@ test('sign-in, invites and access', async (t) => {
 
   // signed out
   assert.equal(await page('/'), 302);
-  for (const p of ['/app.js', '/config.js', '/server.js', '/data/portal.db', '/.git/config', '/package.json', '/..%2fserver.js']) assert.equal(await page(p), 404, p);
+  for (const p of ['/app.js', '/config.js', '/server.js', '/portal.js', '/db.js', '/web/app.js', '/.git/config', '/package.json', '/..%2fserver.js']) assert.equal(await page(p), 404, p);
   for (const n of ['data', 'save', 'people', 'invite', 'password']) assert.equal((await post(n, {})).status, 401, n);
   assert.equal((await post('constructor', {})).status, 404);
   assert.equal((await post('login', { email: 'boss@x.co', password: 'nope' })).status, 401);
@@ -28,6 +32,9 @@ test('sign-in, invites and access', async (t) => {
   assert.equal(await page('/', boss), 200); assert.equal(await page('/server.js', boss), 404);
   assert.equal((await post('save', { set: [['clients', 'acme', { id: 'acme', name: 'Acme', team: [] }], ['calls', 'c1', { id: 'c1', offer: 'acme', prospect: 'Secret' }], ['settings', 'acme|assets', { a: 1 }]] }, boss)).status, 200);
   const inv = await post('invite', { name: 'Rep', email: 'rep@x.co', offers: ['investors-blueprint', 'made-up'] }, boss), token = inv.body.link.split('=')[1];
+  assert.equal(inv.body.problem, ''); assert.deepEqual(mail[0].to, ['rep@x.co']); assert.equal(mail[0].auth, 'Bearer key'); assert.ok(mail[0].text.includes(inv.body.link) && mail[0].html.includes(inv.body.link));
+  refuse = true; const lost = await post('invite', { name: '<b>X', email: 'lost@x.co', offers: [] }, boss);
+  assert.equal(lost.body.problem, 'The email service refused it.'); assert.match(lost.body.link, /#invite=/); assert.ok(mail[1].html.includes('&lt;b&gt;X')); refuse = false;
   assert.equal((await post('invite', { name: 'Rep', email: 'REP@x.co', offers: [] }, boss)).status, 400);
   assert.equal((await post('login', { email: 'rep@x.co', password: '' })).status, 401); // invited, no password yet
 
@@ -74,6 +81,6 @@ test('sign-in, invites and access', async (t) => {
   for (let i = 0; i < 10; i++) await post('login', { email: 'guess@x.co', password: 'x' });
   assert.equal((await post('login', { email: 'guess@x.co', password: 'x' })).status, 429);
   await post('logout', {}, boss); assert.equal((await post('data', {}, boss)).status, 401);
-  const raw = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'latin1')).join('');
+  const raw = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => fs.readFileSync(path.join(f.parentPath, f.name), 'latin1')).join('');
   assert.ok(!raw.includes('boss-password') && !raw.includes(token) && !raw.includes(boss.split('=')[1]), 'no password, invite or session is stored readable');
 });

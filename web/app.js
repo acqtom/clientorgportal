@@ -64,7 +64,7 @@
   let version = 0, queue = Promise.resolve(), waiting = 0, failed = false, failures = 0, stale = false;
   async function api(name, body) {
     const r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    if (r?.status === 401) location.replace('/login');
+    if (r?.status === 401) { location.replace('/login'); return new Promise(() => {}); } // leaving this page
     const out = await r?.json().catch(() => null);
     if (!r?.ok) throw Error(out?.error || 'The portal can’t be reached. Check your connection.');
     return out;
@@ -490,7 +490,7 @@
   });
   const FORMS = {};
   document.addEventListener('submit', (e) => { const d = e.target.dataset; if (d.form) { e.preventDefault(); FORMS[d.form](new FormData(e.target), d); } });
-  setInterval(() => { if (!document.hidden) sync(); }, 5000);
+  setInterval(() => { if (!document.hidden) sync(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   addEventListener('beforeunload', (e) => { if (waiting) e.preventDefault(); });
   addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
@@ -499,7 +499,7 @@
   async function start() {
     if (location.protocol !== 'file:') { try { await sync('first'); document.body.classList.toggle('member', !me.owner); } catch { $('#app').innerHTML = '<main class="gate"><p>The portal can’t be reached. Check your connection, then reload.</p></main>'; } return; }
     const has = localStorage.getItem('pc:clients') || localStorage.getItem('pc:calls') || localStorage.getItem('pc:settings') || localStorage.getItem('pc:entries') || localStorage.getItem('pc:funnel') || localStorage.getItem('pc:leads');
-    $('#app').innerHTML = `<main class="gate"><h1 class="title">The portal now needs a sign-in</h1><p class="mute">Start it, then open <a class="blue" href="http://localhost:4100">http://localhost:4100</a>.</p>${has ? '<p class="mute">This browser has data from the old version. Download it, then bring it in on the People page.</p><button class="pill main" data-act="oldfile">Download old data</button>' : ''}</main>`;
+    $('#app').innerHTML = `<main class="gate"><h1 class="title">The portal now needs a sign-in</h1><p class="mute">Open it at <a class="blue" href="https://org.paidcoaching.com">org.paidcoaching.com</a>.</p>${has ? '<p class="mute">This browser has data from the old version. Download it, then bring it in on the People page.</p><button class="pill main" data-act="oldfile">Download old data</button>' : ''}</main>`;
   }
   const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
 })();

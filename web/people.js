@@ -9,7 +9,7 @@
 
   pages.people = ['People', async () => {
     const el = $('.page');
-    el.innerHTML = `<div class="row head"><h1 class="title">People</h1><button class="pill main" data-act="invite">${icon('plus')}Invite someone</button></div><p class="mute">Only people on this list can sign in. Members can log calls, leads and numbers for the clients you pick. Only you can change setup or invite people.</p><section class="card scroll gapt list"><p class="empty">Loading…</p></section>
+    el.innerHTML = `<div class="row head"><h1 class="title">People</h1><button class="pill main" data-act="invite">${icon('plus')}Invite someone</button></div><p class="mute">Only people on this list can sign in. They get an email with a link to create their password. Members can log calls, leads and numbers for the clients you pick. Only you can change setup or invite people.</p><section class="card scroll gapt list"><p class="empty">Loading…</p></section>
       <section class="card pad row gapt"><div><h2>Bring in old data</h2><p class="mute">Open the old version of the portal, download your data there, then choose that file here.</p></div><label class="pill line file">Choose file<input type="file" accept=".json" data-change="import"></label></section>`;
     const r = await send('people', {});
     if (!el.isConnected) return;
@@ -19,8 +19,10 @@
     $('.list', el).innerHTML = `<table><thead><tr><th>Name</th><th class="l">Email</th><th class="l">Access</th><th class="l">Status</th><th></th></tr></thead><tbody>${people.map((p) => { const king = p.role === 'owner'; return `<tr><td><b>${esc(p.name)}</b></td><td class="l">${esc(p.email)}</td><td class="l wrap">${king ? '<span class="tag blue">King admin</span>' : esc(names(p)) || '<em class="mute">No clients yet</em>'}</td><td class="l"><i class="dot ${p.joined ? 'green' : 'amber'}"></i>${p.joined ? 'Active' : 'Invited'}</td><td>${king ? '' : `<div class="tools end"><button class="quiet" data-act="access" data-id="${p.id}">Change access</button><button class="quiet" data-act="newlink" data-id="${p.id}">${p.joined ? 'Reset password' : 'New link'}</button><button class="quiet danger2" data-act="unperson" data-id="${p.id}">Remove</button></div>`}</td></tr>`; }).join('')}</tbody></table>`;
   }];
 
-  function showLink(title, name, link) {
-    openDialog(title, `<p class="mute wide">Send this link to ${esc(name)}. It works once, for 7 days. Anyone who has it can set the password, so send it privately.</p><label class="wide">Link<input name="link" readonly value="${esc(location.origin + link)}"></label>`, () => {}, '', 'Done');
+  // The server emails the link. It is shown here too, in case the email can't be sent or goes missing.
+  function showLink(title, name, { link, email, problem }) {
+    const how = problem ? `<b>${esc(problem)}</b> Send this link to ${esc(name)} yourself.` : `We emailed ${esc(email)}. You can also send the link yourself.`;
+    openDialog(title, `<p class="mute wide">${how} It works once, for 7 days. Anyone who has it can set the password, so send it privately.</p><label class="wide">Link<input name="link" readonly value="${esc(link)}"></label>`, () => {}, '', 'Done');
     const cancel = $('.actions .line', dialog);
     cancel.textContent = 'Copy link'; cancel.dataset.act = 'copylink';
   }
@@ -28,10 +30,10 @@
   ACT.invite = () => openDialog('Invite someone', `<label class="wide">Name<input name="name" maxlength="60" autofocus></label><label class="wide">Email<input name="email" type="email"></label>${picks([])}`, async (f) => {
     const r = await send('invite', { name: f.get('name'), email: f.get('email'), offers: f.getAll('offer') });
     if (r.error) return r.error;
-    setTimeout(() => showLink('Invite ready', f.get('name').trim(), r.link));
-  }, '', 'Create invite');
+    setTimeout(() => showLink(r.problem ? 'Invite ready' : 'Invite sent', f.get('name').trim(), r));
+  }, '', 'Send invite');
   ACT.access = (d) => { const p = find(d); openDialog(`Access for ${p.name}`, picks(p.offers), async (f) => (await send('access', { id: p.id, offers: f.getAll('offer') })).error); };
-  ACT.newlink = async (d) => { const p = find(d), r = await send('link', { id: p.id }); if (r.error) alert(r.error); else showLink(p.joined ? 'Password reset link' : 'New invite link', p.name, r.link); };
+  ACT.newlink = async (d) => { const p = find(d), r = await send('link', { id: p.id }); if (r.error) alert(r.error); else showLink(p.joined ? 'Password reset link' : 'New invite link', p.name, r); };
   ACT.unperson = async (d) => { const p = find(d); if (!confirm(`Remove ${p.name}? They’re signed out straight away. Calls they logged stay.`)) return; const r = await send('remove', { id: p.id }); if (r.error) alert(r.error); render(); };
   ACT.password = () => openDialog('Change your password', '<label class="wide">Current password<input name="current" type="password" autocomplete="current-password" autofocus></label><label class="wide">New password (10 characters or more)<input name="next" type="password" autocomplete="new-password"></label>', async (f) => (await send('password', { current: f.get('current'), next: f.get('next') })).error, '', 'Change password');
 

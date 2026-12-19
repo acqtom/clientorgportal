@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const C = require('../calc.js');
+const C = require('../web/calc.js');
 const near = (a, b, d = 0.005) => assert.ok(Math.abs(a - b) <= d, `${a} != ${b}`);
 
 test('VSL example matches the reference portal', () => {
@@ -36,7 +36,7 @@ test('dates', () => {
   assert.equal(C.addMonths('2026-03-31', -1), '2026-02-28');
   assert.equal(C.span('2026-09-19', '2026-12-18'), 91);
 });
-const M = require('../metrics.js');
+const M = require('../web/metrics.js');
 const call = (o) => C.normalise({ id: '1', date: '2026-12-10', bookedOn: '2026-12-08', type: 'first', closer: 'Ben', setter: 'Alonzo', funnel: 'VSL', outcome: 'Closed', pitched: true, plan: 'full', revenue: 3000, payments: [{ date: '2026-12-10', amount: 1000, kind: 'new' }], ...o });
 
 test('calls saved by the first version still count', () => {

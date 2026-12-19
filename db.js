@@ -1,0 +1,44 @@
+// Postgres. Online it uses DATABASE_URL; on a computer, with no DATABASE_URL, it runs a small Postgres inside the app and keeps it in data/.
+const path = require('node:path');
+const { Stop } = require('./stop.js');
+const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+
+const SCHEMA = [
+  'SELECT pg_advisory_xact_lock(4100)', // two servers starting at once take turns
+  'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, offers TEXT NOT NULL, password TEXT)',
+  'CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS tries(key TEXT PRIMARY KEY, n INTEGER NOT NULL, expires BIGINT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS items(seq BIGSERIAL, kind TEXT, id TEXT, offer TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, id))',
+  'CREATE TABLE IF NOT EXISTS meta(one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), v INTEGER NOT NULL)',
+  'INSERT INTO meta(v) VALUES(1) ON CONFLICT DO NOTHING',
+];
+const helpers = (query) => ({
+  one: async (sql, ...a) => (await query(sql, a)).rows[0],
+  all: async (sql, ...a) => (await query(sql, a)).rows,
+  run: async (sql, ...a) => { await query(sql, a); },
+});
+
+async function connect() {
+  if (url) {
+    const { Pool } = require('pg');
+    const pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000 });
+    pool.on('error', (e) => console.error('Database connection dropped:', e.message));
+    return {
+      ...helpers((sql, a) => pool.query(sql, a)),
+      async transaction(fn) {
+        const c = await pool.connect(); let broken;
+        try { await c.query('BEGIN'); const r = await fn(helpers((sql, a) => c.query(sql, a))); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch((x) => { broken = x; }); throw e; } finally { c.release(broken); }
+      },
+    };
+  }
+  if (process.env.VERCEL) throw new Stop(503, 'Setup isn’t finished: connect a Postgres database to this project in Vercel, then redeploy.');
+  const name = '@electric-sql/pglite', { PGlite } = await import(name); // named this way so Vercel leaves it out
+  const dir = process.env.DATA_DIR || path.join(__dirname, 'data');
+  require('node:fs').mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const pg = await PGlite.create(path.join(dir, 'postgres'));
+  return { ...helpers((sql, a) => pg.query(sql, a)), transaction: (fn) => pg.transaction((t) => fn(helpers((sql, a) => t.query(sql, a)))) };
+}
+let opening, db;
+const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; throw e; }));
+module.exports = { ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };

@@ -1,17 +1,20 @@
 # paidcoaching.com portal
 
-An agency home plus a full workspace for each client, behind an invite-only sign-in. One small Node server, no build step, no dependencies.
+An agency home plus a full workspace for each client, behind an invite-only sign-in. A small Node server and Postgres, no build step.
 
-- Run it: `npm start` (Node 24 or newer), then open http://localhost:4100.
-- The very first start creates the king admin from `OWNER_NAME`, `OWNER_EMAIL` and `OWNER_PASSWORD`. They are ignored after that. Never put them in a file that gets committed.
-- Invite people on the People page. It gives you a link to send; they choose their own password.
+- Online: Vercel deploys `main` to https://org.paidcoaching.com. See Hosting.
+- On a computer: `npm install`, then `npm start` (Node 24 or newer) and open http://localhost:4100. It keeps its own separate data in `data/`.
+- The first start on an empty database creates the king admin from `OWNER_NAME`, `OWNER_EMAIL` and `OWNER_PASSWORD`. They are ignored after that. Never commit them.
+- Invite people on the People page. They get an email with a one-time link and choose their own password.
 - Add a client with the + in the left bar. Rename, add a picture, manage the team or delete on the client's Team page.
-- `config.js` holds the brand, timezones and playbook links.
+- `web/config.js` holds the brand, timezones and playbook links.
 - Test the maths, sign-in and access rules: `npm test`
 
 ## Files
 
-- `server.js`: sign-in, invites, who can see and change what, and storage. `login.html` and `login.js`: the sign-in page. `people.js`: the People page.
+- `portal.js`: sign-in, invites, and who can see and change what. `db.js`: Postgres. `email.js`: invite emails. `api/index.js` runs it on Vercel, `server.js` on a computer.
+- `web/`: the pages, only sent to people who are signed in (except the sign-in page). `public/` is open to everyone, so keep it to `robots.txt`.
+- In `web/`: `login.html` and `login.js` are the sign-in page, `people.js` the People page.
 - `calc.js`: projections, dates and sales stats. `metrics.js`: scorecard and funnel definitions, scoring, payment link prices. Neither touches the page.
 - `app.js`: shell, storage, charts, Home, Sales boards, Projections, Playbooks.
 - `client.js`: the client pages. `funnel.js`: Scorecards and Funnel metrics.
@@ -30,12 +33,16 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 
 ## Hosting
 
-- Everything is stored in `data/portal.db`. Back that folder up. A host needs a disk that survives restarts; point `DATA_DIR` at it.
-- Set `HOST=0.0.0.0`, and serve it over HTTPS. If it sits behind a proxy that sets `X-Forwarded-For`, set `TRUST_PROXY=1`.
+Settings in the Vercel project (Settings, Environment Variables). Redeploy after changing any.
+
+- `DATABASE_URL`: added by Vercel when a Neon Postgres database is connected under Storage.
+- `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD`: the king admin, for the first visit only.
+- `RESEND_API_KEY` and `MAIL_FROM` (for example `paidcoaching.com <portal@paidcoaching.com>`): invite emails through Resend. The domain has to be verified there. Without them, the People page shows the link to send yourself.
+- `PORTAL_URL`: `https://org.paidcoaching.com`, so emailed links always use that address.
 
 ## Limits
 
-- Invites are links you send yourself; the portal doesn't send email.
+- Vercel limits one load or save to 4.5 MB, which is several thousand calls.
 - If two people edit the same record at the same moment, the last save wins.
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
