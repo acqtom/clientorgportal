@@ -36,6 +36,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 
 - Calendly, GoHighLevel or Close: booked calls on Today. Only one calendar is used per client, in that order, so no call is added twice. Calls hosted by a setter are left out. For Calendly, Edit lists the account’s events to tick. Calls from unticked events are taken off unless someone has worked on them.
 - GoHighLevel or Close: leads, whether each was called, and the setter scorecard. A conversation is an answered call of two minutes or more. A new-lead dial is to someone who came in that day. GoHighLevel calls count as answered from 30 seconds, because it marks voicemail as completed.
+- Today shows a red Unconfirmed on each booked call until it has a handoff, written by hand, from the setter's call, or marked with a Handoff tick.
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
