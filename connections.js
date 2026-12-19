@@ -47,7 +47,7 @@ async function saveFound(q, c, found, calendar) {
   const b = await records.open(q, c.offer, c.service); let changed = false;
   if (found.meetings) records.meetings(b, found.meetings);
   if (found.unpicked) records.unpick(b, found.unpicked);
-  const nums = found.day ? records.crmDay(b, found) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
+  const nums = found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id)) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
   if (found.recordings) records.recordings(b, found.recordings);
   if (found.match) records.matchRecordings(b, calendar);
   if (found.read) records.logCall(b, ...found.read);

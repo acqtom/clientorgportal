@@ -89,7 +89,7 @@ function unpick(b, refs) {
 const shown = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(t);
 const FIVE = 5 * 6e4, TALK = 2 * 60, WEEKS = 21 * 864e5;
 // Returns the day's numbers as [kind, id, n].
-function crmDay(b, { day, leads, dials }) {
+function crmDay(b, { day, leads, dials }, link) {
   const setters = b.team.filter((p) => p.role === 'setter'), who = (u) => { const p = rep(b.team, u); return p?.role === 'setter' ? p.name : ''; }, only = setters.length === 1 ? setters[0].name : '', out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at);
   for (const l of leads) {
     const ref = 'lead:' + l.ref, last = b.known.get(ref), now = { name: l.name || 'No name', email: l.email, phone: l.phone };
@@ -101,6 +101,8 @@ function crmDay(b, { day, leads, dials }) {
     }
     b.known.set(ref, { ...last, to, was: now, at: l.at });
   }
+  // Each waiting lead carries when it came in and its page in the CRM. This also fills them in on leads saved before they did.
+  for (const [k, v] of b.known) { const x = k.startsWith('lead:') && b.leads.get(v.to); if (x && !x.called && !(x.when && x.link)) { x.when ||= v.at; x.link ||= link(k.slice(5)); b.touch('leads', x.id); } }
   for (const d of out) { const v = b.known.get('lead:' + d.lead); if (!v || v.called) continue; const x = b.leads.get(v.to); if (x && !x.called) { x.called = true; b.touch('leads', x.id); } b.known.set('lead:' + d.lead, { ...v, called: true }); }
   for (const d of dials) if (d.who && who(d.user)) b.known.set('talk:' + d.id, { at: d.at, by: who(d.user), email: d.who.email, phone: d.who.phone, secs: d.secs });
   credit(b);

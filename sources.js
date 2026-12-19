@@ -70,6 +70,7 @@ const calendly = {
 
 const ghl = {
   name: 'GoHighLevel', access: 'Give the integration View access to Calendars, Calendar Events, Contacts, Conversation Messages, Users and Locations.',
+  crmPage: (extra, id) => `https://app.gohighlevel.com/v2/location/${encodeURIComponent(extra.location)}/contacts/detail/${encodeURIComponent(id)}`, // the person's page in the CRM
   fail(status) { if (status === 401 || status === 403) return `GoHighLevel refused that token. Check it, the location ID, and that the token has every permission. ${this.access}`; },
   call: (key, path, q, body, version = '2021-07-28') => get(ghl, `${base('GHL', 'https://services.leadconnectorhq.com')}${path}${q ? '?' + new URLSearchParams(q) : ''}`, { Authorization: `Bearer ${key}`, Version: version }, body),
   // GoHighLevel's public docs don't show this filter's exact spelling, so the other common one is tried if the first is refused.
@@ -129,6 +130,7 @@ const ghl = {
 
 const close = {
   name: 'Close', access: 'Make the key with a user who can see all leads and calls.',
+  crmPage: (extra, id) => `https://app.close.com/lead/${encodeURIComponent(id)}/`,
   call: (key, path, q, body) => get(close, `${base('CLOSE', 'https://api.close.com')}/api/v1${path}${q ? '?' + new URLSearchParams(q) : ''}`, { Authorization: 'Basic ' + Buffer.from(key + ':').toString('base64') }, body),
   users(c) { return c.memo.users ??= close.call(c.key, '/user/', { _limit: 100 }).then((r) => new Map(list(close, r.data).map((u) => [u.id, { name: str([u.first_name, u.last_name].filter(Boolean).join(' ')), email: low(u.email) }]))); },
   person: (x = {}) => { const all = x.contacts || [], has = (k) => all.find((p) => p[k]?.length) || {}; return { name: str(x.display_name || x.name || all[0]?.name), email: low(has('emails').emails?.[0].email), phone: str(has('phones').phones?.[0].phone) }; },

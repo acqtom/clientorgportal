@@ -132,6 +132,8 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     S.ghlEvents = [{ id: 'ev1', contactId: 'con2', startTime: iso(soon + 5 * DAY), appointmentStatus: 'confirmed', assignedUserId: 'u2' }];
     await good('ghl', 'pit-good-token', { location: 'LOC1234567890', only: 'sales' }); assert.equal((await link('ghl')).extra.label, 'IB Funding'); const before = (await calls()).length; await run('ghl'); assert.equal((await calls()).length, before, 'Calendly stays the only calendar');
     const leads = (await items('leads')).map((i) => i[2]); assert.deepEqual(leads.map((l) => [l.name, l.called]).sort(), [['Ana Smith', true], ['Bo Lee', false]]);
+    const boL = leads.find((l) => l.name === 'Bo Lee'), crm = 'https://app.gohighlevel.com/v2/location/LOC1234567890/contacts/detail/con2'; assert.deepEqual([boL.when, boL.link], [noon + 6e4, crm]);
+    const { when, link: page, ...older } = boL; await save(['leads', boL.id, older]); await run('ghl'); const again = (await map('leads'))[boL.id]; assert.deepEqual([again.when, again.link], [when, crm], 'filled in on older leads');
     const e = await map('entries'), k = (m) => e[`${IB}|Alonzo|${yesterday}|${m}`]; assert.deepEqual(['leads', 'fast', 'newDials', 'outDials', 'answered', 'conversations'].map(k), [2, 1, 2, 2, 2, 1], 'ten seconds of voicemail is not an answer');
     assert.equal((await calls()).find((c) => c.email === 'ana@x.co').setter, 'Alonzo'); assert.equal(k('bookings'), 1, 'credited to the setter who spoke to her');
     await save(['entries', `${IB}|Alonzo|${yesterday}|leads`, 9]); await run('ghl'); assert.equal((await map('entries'))[`${IB}|Alonzo|${yesterday}|leads`], 9, 'typed numbers stay');
