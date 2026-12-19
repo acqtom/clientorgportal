@@ -73,12 +73,12 @@ test('payment link prices match the reference portal', () => {
 });
 test('funnel values and scoring', () => {
   const s = C.stats([call()], '2026-12-07', '2026-12-13');
-  const v = M.funnelValues('VSL', [{ meta: 500, clicks: 100, ctr: 1 }, { meta: 500, clicks: 100, ctr: 3 }], s, { newDials: 10, answered: 5 });
+  const v = M.funnelValues([{ meta: 500, clicks: 100, ctr: 1 }, { meta: 500, clicks: 100, ctr: 3 }], s, { newDials: 10, answered: 5 });
   assert.deepEqual([v.spend, v.clicks, v.ctr, v.cpc, v.roas, v.connRate, v.google], [1000, 200, 2, 5, 1, 50, null]);
-  const x = (k) => M.FUNNEL.VSL.flatMap((g) => g[1]).find((y) => y.k === k);
+  const x = (k) => M.FUNNEL.flatMap((g) => g[1]).find((y) => y.k === k);
   const at = (k, n) => M.score(x(k), { [k]: n });
   assert.deepEqual([at('ctr', 2), at('ctr', 1), at('ctr', 0.8), at('ctr', 0.5)], ['at', 'good', 'watch', 'work']);
   assert.deepEqual([at('cpm', 30), at('cpm', 80), at('cpm', 96), at('cpm', 120)], ['at', 'good', 'watch', 'work']);
   assert.equal(M.score(x('costBooked'), v), 'low'); assert.equal(at('hook', 5), 'none');
-  for (const kind in M.FUNNEL) for (const n of Object.values(M.funnelValues(kind, [], C.stats([], 'a', 'b'), {}))) assert.ok(n === null || Number.isFinite(n));
+  for (const n of Object.values(M.funnelValues([], C.stats([], 'a', 'b'), {}))) assert.ok(n === null || Number.isFinite(n));
 });

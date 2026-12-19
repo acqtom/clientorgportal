@@ -387,3 +387,38 @@ dialog,.menu{border-color:var(--hair);box-shadow:0 1px 2px rgba(0,0,0,.05),0 24p
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--mute) 45%,transparent) transparent}.rail .clients{scrollbar-width:none}
 @media(max-width:1000px){.side nav{scrollbar-width:none}}
 @media(min-width:1001px){.stats.six{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* ---------- page details: bold titles, soft round filters, blue card headings ---------- */
+.title{font-size:22px;font-weight:600;letter-spacing:-.022em}.page .card .title{font-weight:300;font-size:23px}
+.named{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.pill,td .pill,.pill.chip{border-radius:999px}.top .pill{border-radius:9px}
+.pill.chip{background:color-mix(in srgb,var(--ink) 4.500%,transparent);border-color:transparent;box-shadow:none}.pill.chip:hover{background:color-mix(in srgb,var(--ink) 7.500%,transparent)}
+button.pill.chip[aria-pressed=true]{background:color-mix(in srgb,var(--ink) 6%,var(--card));border-color:color-mix(in srgb,var(--ink) 24%,transparent);color:var(--ink)}
+.pill.line{box-shadow:none;border-color:var(--line)}[data-theme=dark] .pill.line{border-color:var(--field-line)}
+.seg.solid{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px}.seg.solid button{border-radius:999px}.seg.solid button[aria-pressed=true],[data-theme=dark] .seg.solid button[aria-pressed=true]{background:var(--grad);color:#fff;box-shadow:none}
+.search{height:36px;border-radius:999px;border-color:var(--line);width:320px}
+.card h2.blue,.cardhead h3.blue{color:var(--blue-ink);font-weight:500}.cardhead{padding:16px 20px 14px;border-bottom:1px solid var(--line)}.cardhead h3{font-size:14px}.cardhead .mute{font-size:12px;margin-top:3px}
+.part{font-size:17px;font-weight:500}
+.over,.stat.small h3,.offer .pair .mute{font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}.card h2.over{font-size:10.5px;font-weight:500;letter-spacing:.1em;color:var(--blue-ink)}
+.offer .pair{font-size:17px;font-weight:450}.offer .pair .mute{margin-bottom:5px}
+.stat.small{padding:17px 18px}.stat.small .big{font-size:25px;font-weight:600;letter-spacing:-.03em;margin:6px 0 5px}.stat.small .mute{font-size:12px}
+.donut{margin-top:16px}.donut ul{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}.track.setter i{background:#3f7cc4}.track.thin.setter i{background:var(--blue)}.track.thin.closer i{background:#6847d2}
+.leader{grid-template-columns:28px 1fr auto;font-weight:500}.leader b{font-size:17px;font-weight:600;letter-spacing:-.02em}.place{width:27px;height:27px;border-radius:50%;display:grid;place-items:center;background:var(--soft);font-size:12px}.cup{background:#fbf1d4;color:#a87408}[data-theme=dark] .cup{background:#352b13;color:#e9bd55}.cup svg.i{width:14px;height:14px}
+.strip{margin-top:10px}.strip .mute{font-size:12px}
+.score td{padding:11px 8px}.score td .cell{margin:-4px 0}.score .key+tr:not(.key) td,.score tr:has(+tr .split) td{border-bottom:1px solid var(--line)}.score td.split{font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);border:0;padding-bottom:8px}
+th.kpi{color:var(--blue-ink);font-weight:500}.kpi svg.i{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+.log td{color:var(--mid);border-bottom:1px solid var(--line);padding:9px 16px}.log tr:last-child td{border:0}.log tbody tr{cursor:pointer;transition:background .15s}.log tbody tr:hover{background:color-mix(in srgb,var(--ink) 2.500%,transparent)}.log td button{font-weight:500;color:var(--ink);display:block}.log .sub{display:block;font-size:12px;color:var(--mute);margin-top:2px}.log b{font-weight:600;color:var(--ink)}
+.provider{padding:0 9px 0 5px}.provider em{font-size:11px;min-width:19px;padding:1px 5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 8%,transparent);text-align:center}.tile{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:600;font-style:normal;background:#5b4be8}.tile.whop{background:#d9502b}.tile.commas{background:#3b66e0}
+.prices .row{padding:8px 14px;min-height:46px;border-bottom:1px solid var(--line)}.prices .row:last-child{border:0}.prices b{font-size:15px;font-weight:500}.prices a{display:grid;place-items:center;width:28px;height:28px}
+.clientlist{display:grid;gap:12px}.client{display:grid;grid-template-columns:1.5fr 1.5fr 190px auto;gap:24px;align-items:center;padding:16px 18px;font-size:13px}.client[hidden]{display:none}.client>div{display:grid;gap:6px;justify-items:start;min-width:0;overflow-wrap:anywhere}.client .name{font-size:15px;font-weight:600}.client a{display:inline-flex;align-items:center;gap:8px}.client a:not(.blue){color:var(--mid)}.client svg.i{width:13px;height:13px;flex:none}
+.client dl{display:grid;grid-template-columns:1fr auto;gap:5px 16px;margin:0;align-items:baseline}.client dt{font-size:12px;color:var(--mute)}.client dd{margin:0;text-align:right;font-size:14px}
+.left{border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--field)}.left.soon{border-color:#e6c37c;background:#fdf6e6;color:#85560a}[data-theme=dark] .left.soon{border-color:#6b5321;background:#2d2515;color:#eabf6b}.left.over{background:var(--red-bg);color:var(--red);font-size:13px;letter-spacing:0;text-transform:none}
+.member [data-act=newrow]{display:none}
+@media(max-width:1000px){.client{grid-template-columns:1fr 1fr}.client .pill{justify-self:start}}
+@media(max-width:640px){.client{grid-template-columns:minmax(0,1fr);gap:14px}.search{width:100%}}
+.fm[data-act]{cursor:pointer;transition:box-shadow .18s}.fm[data-act]:hover{box-shadow:0 0 0 1px var(--field-line),0 8px 24px -10px rgba(0,0,0,.1)}.fm h3 button{text-align:left;color:inherit;font:inherit}
+.form h3{font-size:13.5px;font-weight:600;margin:6px 0 0}
+.tile.whop{background:#c4431f}.callout .mute{color:var(--mid)}
+.kpi{white-space:nowrap}.kpi svg.i{display:inline-block}.score th,.score td{padding-left:6px;padding-right:6px}
+select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,button.pill.chip[aria-pressed] em{color:var(--mid)}
+.page{padding-top:32px}@media(max-width:1000px){.page{padding-top:24px}}
+.bar>.search{flex:0 1 280px;min-width:200px}.form input:disabled{opacity:.45}@media(max-width:640px){.bar>.search{flex:1 1 100%}}

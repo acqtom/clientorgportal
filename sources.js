@@ -8,7 +8,7 @@ const reader = require('./reader.js');
 
 const base = (name, url) => process.env[name + '_URL'] || url;
 const ms = (v, zone) => { const t = typeof v === 'number' || /^\d{12,}$/.test(v) ? Number(v) : /(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? Date.parse(v) : v ? wall(String(v).replace(' ', 'T').slice(0, 19), zone) : NaN; return Number.isFinite(t) ? t : null; };
-const funnelOf = (name) => (/webinar/i.test(name || '') ? 'Webinar' : 'VSL'); // anything with “webinar” in its name belongs to the webinar funnel
+const FUNNEL = 'VSL'; // each client has one funnel, saved under this name
 // The optional “only these calendars” box: a few words separated by commas.
 const wanted = (extra, name) => { const words = low(extra.only).split(',').map((x) => x.trim()).filter(Boolean); return !words.length || words.some((w) => low(name).includes(w)); };
 const meeting = (ref, at, o) => ({ ref, at, date: dayOf(at), time: clockOf(at), outcome: null, email: '', phone: '', ...o });
@@ -39,7 +39,7 @@ const calendly = {
       const p = list(this, (await get(this, this.url(`/scheduled_events/${id(e.uri)}/invitees?count=10`), this.auth(c.key))).collection)[0]; if (!p) return null;
       const host = e.event_memberships?.[0] || {}, qa = (p.questions_and_answers || []).find((q) => /phone|mobile|whatsapp|cell/i.test(q.question));
       return meeting(id(e.uri), ms(e.start_time), {
-        prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: funnelOf(e.name), booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
+        prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: FUNNEL, booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
         outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
       });
     })).filter(Boolean);
@@ -78,7 +78,7 @@ const ghl = {
       const events = list(ghl, (await ghl.call(c.key, '/calendars/events', { locationId: c.extra.location, calendarId: cal.id, startTime: Date.parse(at.from), endTime: Date.parse(at.to) }, null, '2021-04-15')).events).filter((e) => e.contactId && ms(e.startTime, zone));
       const meetings = await pool(events, async (e) => {
         const old = c.known.get('call:' + e.id)?.was, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await ghl.contact(c, e.contactId);
-        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, funnel: funnelOf(cal.name), booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
+        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, funnel: FUNNEL, booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
       });
       return { meetings, next: { ...at, i: at.i + 1 } };
     }
@@ -129,7 +129,7 @@ const close = {
       const got = await close.call(c.key, '/activity/meeting/', { starts_at__gte: at.from, starts_at__lt: at.to, _limit: 50, _skip: at.skip }), users = await close.users(c);
       const meetings = await pool(list(close, got.data).filter((m) => m.lead_id && ms(m.starts_at) && wanted(c.extra, m.title)), async (m) => {
         const old = c.known.get('call:' + m.id)?.was, guest = (m.attendees || []).find((a) => !a.user_id) || {}, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await close.lead(c, m.lead_id);
-        return meeting(m.id, ms(m.starts_at), { prospect: old ? old.prospect : str(guest.name) || p.name, email: old ? old.email : low(guest.email) || p.email, phone: p.phone, host: users.get(m.user_id) || { name: str(m.user_name) }, funnel: funnelOf(m.title), booked: dayOf(ms(m.date_created) || Date.now()), outcome: ['canceled', 'declined-by-lead', 'declined-by-org'].includes(m.status) ? 'Cancelled' : null });
+        return meeting(m.id, ms(m.starts_at), { prospect: old ? old.prospect : str(guest.name) || p.name, email: old ? old.email : low(guest.email) || p.email, phone: p.phone, host: users.get(m.user_id) || { name: str(m.user_name) }, funnel: FUNNEL, booked: dayOf(ms(m.date_created) || Date.now()), outcome: ['canceled', 'declined-by-lead', 'declined-by-org'].includes(m.status) ? 'Cancelled' : null });
       });
       return { meetings, next: got.has_more ? { ...at, skip: at.skip + 50 } : days };
     }
@@ -190,7 +190,7 @@ const meta = {
     for (let after = '', n = 0; n < 20; n++) {
       const r = await meta.insights(c, at.from, at.to, after);
       for (const x of list(meta, r.data)) {
-        const k = `${funnelOf(x.campaign_name)}|${x.date_start}`, s = sums.get(k) || { spend: 0, shown: 0, clicks: 0, video: 0, visits: 0 }, act = (t) => Number((x.actions || []).find((a) => a.action_type === t)?.value) || 0;
+        const k = `${FUNNEL}|${x.date_start}`, s = sums.get(k) || { spend: 0, shown: 0, clicks: 0, video: 0, visits: 0 }, act = (t) => Number((x.actions || []).find((a) => a.action_type === t)?.value) || 0;
         s.spend += Number(x.spend) || 0; s.shown += Number(x.impressions) || 0; s.clicks += Number(x.inline_link_clicks) || 0; s.video += act('video_view'); s.visits += act('landing_page_view'); sums.set(k, s);
       }
       after = r.paging?.next && r.paging.cursors?.after; if (!after) break;
@@ -213,7 +213,7 @@ const typeform = {
   },
   first: (r) => ({ step: 'all', from: r.from }),
   async page(c, at) {
-    const out = new Map(), add = (form, at1, m) => { const t = ms(at1), day = t && dayOf(t); if (!day || day < at.from) return; const k = `${funnelOf(form.title)}|${day}|${m}`; out.set(k, (out.get(k) || 0) + 1); }, since = new Date(dayStart(at.from)).toISOString().slice(0, 19);
+    const out = new Map(), add = (form, at1, m) => { const t = ms(at1), day = t && dayOf(t); if (!day || day < at.from) return; const k = `${FUNNEL}|${day}|${m}`; out.set(k, (out.get(k) || 0) + 1); }, since = new Date(dayStart(at.from)).toISOString().slice(0, 19);
     const read = async (form, type) => {
       const all = new Map();
       for (let before = '', n = 0; n < 10; n++) {
@@ -224,8 +224,8 @@ const typeform = {
       return [...all.values()];
     };
     for (const form of c.extra.forms) {
-      const done = await read(form, 'completed'); for (const x of done) { add(form, x.submitted_at, 'submitted'); if (funnelOf(form.title) === 'VSL') add(form, x.landed_at, 'started'); }
-      if (funnelOf(form.title) === 'VSL') { const seen = new Set(done.map((x) => x.token)); for (const x of await read(form, 'started')) if (!seen.has(x.token)) add(form, x.landed_at, 'started'); }
+      const done = await read(form, 'completed'); for (const x of done) { add(form, x.submitted_at, 'submitted'); add(form, x.landed_at, 'started'); }
+      const seen = new Set(done.map((x) => x.token)); for (const x of await read(form, 'started')) if (!seen.has(x.token)) add(form, x.landed_at, 'started');
     }
     return { funnel: [...out], next: null };
   },

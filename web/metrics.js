@@ -96,7 +96,7 @@
     calc('clickBook', 'Click to Booked Call', '%', 'Booked Calls ÷ Link Clicks', (v) => pc(v.booked, v.clicks), { band: [3, 5], den: 'clicks' }),
     calc('roas', 'ROAS (blended)', 'x', 'Cash collected ÷ Total Ad Spend', (v, s) => per(s.cash, v.spend), { band: [2, 3] }),
   ];
-  const VSL_CAPTURE = [
+  const CAPTURE = [
     typed('visits', 'Landing Page Visits', 'n', 'sum'),
     calc('connect', 'LP Connect Rate', '%', 'Landing Page Visits ÷ Link Clicks', (v) => pc(v.visits, v.clicks)),
     typed('started', 'Applications Started', 'n', 'sum'),
@@ -112,20 +112,6 @@
     typed('open', 'Email Open Rate', '%', 'avg', { band: [40, 60] }),
     typed('emailCtr', 'Email CTR', '%', 'avg'),
     typed('confirm', 'Confirmation Video Watch Rate', '%', 'avg'),
-  ];
-  const WEBINAR_CAPTURE = [
-    typed('visits', 'Registration Page Visits', 'n', 'sum'),
-    typed('submitted', 'Registrants', 'n', 'sum'),
-    calc('regRate', 'Registration Rate', '%', 'Registrants ÷ Page Visits', (v) => pc(v.submitted, v.visits)),
-    calc('costReg', 'Cost per Registrant', '$', 'Total Ad Spend ÷ Registrants', (v) => per(v.spend, v.submitted), { dir: -1 }),
-    typed('attendees', 'Attendees', 'n', 'sum'),
-    calc('attendRate', 'Webinar Show Rate', '%', 'Attendees ÷ Registrants', (v) => pc(v.attendees, v.submitted)),
-    calc('costAttend', 'Cost per Attendee', '$', 'Total Ad Spend ÷ Attendees', (v) => per(v.spend, v.attendees), { dir: -1 }),
-    typed('retained', 'Stayed to the Pitch', 'n', 'sum'),
-    calc('retain', 'Retention Rate', '%', 'Stayed to the Pitch ÷ Attendees', (v) => pc(v.retained, v.attendees)),
-    calc('attendBook', 'Attendee to Booking Rate', '%', 'First calls booked ÷ Attendees', (v, s) => pc(s.firstBooked, v.attendees)),
-    typed('open', 'Email Open Rate', '%', 'avg', { band: [40, 60] }),
-    typed('emailCtr', 'Email CTR', '%', 'avg'),
   ];
   const SETTING = [
     calc('dials', 'Dials', 'n', 'Added up from the rep scorecards', (v, s, e) => dials(e)),
@@ -157,12 +143,11 @@
     board('cash', 'Cash Collected', '$', (v, s) => s.cash),
     board('revenue', 'Revenue Generated', '$', (v, s) => s.revenue),
   ];
-  const stages = (capture) => [['TOFU Awareness', AWARE], ['TOFU Capture', capture], ['Sales Setting', SETTING], ['BOFU Closing', CLOSING]];
-  const FUNNEL = { VSL: stages(VSL_CAPTURE), Webinar: stages(WEBINAR_CAPTURE) };
+  const FUNNEL = [['Marketing', AWARE], ['Funnel', CAPTURE], ['Sales', [...SETTING, ...CLOSING]]];
 
   // days: [{key: number}] typed entries. s: sales stats. e: rep scorecard entries added up.
-  function funnelValues(kind, days, s, e) {
-    const all = FUNNEL[kind].flatMap(([, list]) => list), v = {};
+  function funnelValues(days, s, e) {
+    const all = FUNNEL.flatMap(([, list]) => list), v = {};
     for (const x of all.filter((y) => y.manual)) {
       const got = days.map((d) => d[x.k]).filter((n) => n != null);
       const sum = got.reduce((a, b) => a + b, 0);

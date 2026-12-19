@@ -38,7 +38,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - GoHighLevel or Close: leads, whether each was called, and the setter scorecard. A conversation is an answered call of two minutes or more. A new-lead dial is to someone who came in that day. GoHighLevel calls count as answered from 30 seconds, because it marks voicemail as completed.
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
-- Meta Ads, Typeform, VTurb: funnel metrics. Names containing "webinar" count for the Webinar funnel, the rest for VSL. Google spend, email rates and webinar attendance are still typed.
+- Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
 - People are matched to the Team page by email, then name.
 - What someone typed always wins: an update only changes a field that is empty or still holds the last value that service sent. Deleted calls stay deleted.
 - Disconnecting a payment service removes its payments. Disconnecting anything else keeps what it brought in.

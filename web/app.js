@@ -42,6 +42,7 @@
     search: '<circle cx="7" cy="7" r="4.500"/><path d="m10.500 10.500 3.500 3.500"/>', down: '<path d="M8 2v8M4.500 7 8 10.500 11.500 7M3 13.500h10"/>', mail: '<rect x="1.500" y="3.500" width="13" height="9" rx="1.500"/><path d="m2 4.500 6 4.500 6-4.500"/>',
     target: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3"/><circle cx="8" cy="8" r=".500"/>',
   };
+  ICON.cup = '<path d="M5 2h6v4a3 3 0 0 1-6 0zM5 3H2.500c0 2.500 1 3.500 2.700 3.500M11 3h2.500c0 2.500-1 3.500-2.700 3.500M8 9v3M5.500 13.500h5"/>';
   ICON.side = '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>';
   const icon = (n) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
   const badge = (o) => (o.logo ? `<img class="badge" src="${esc(o.logo)}" alt="">` : `<span class="badge">${esc(o.name[0].toUpperCase())}</span>`);
@@ -250,6 +251,21 @@
     };
     el.redraw();
   }
+  function barChart(el, { values, labels, height, axis, tip }) {
+    el.redraw = () => {
+      const w = el.clientWidth, left = 54, right = w - 1, top = 8, bottom = height - 28, max = niceMax(Math.max(0, ...values));
+      const slot = (right - left) / values.length, wide = Math.min(34, slot * 0.62), y = (v) => bottom - v / max * (bottom - top), every = Math.ceil(values.length / Math.max(1, Math.floor((right - left) / 58)));
+      let g = '';
+      for (let i = 0; i <= 4; i++) g += `<line x1="${left}" x2="${right}" y1="${y(max * i / 4)}" y2="${y(max * i / 4)}" stroke="var(--line)"/><text x="${left - 9}" y="${y(max * i / 4) + 4}" text-anchor="end">${axis(max * i / 4)}</text>`;
+      values.forEach((v, i) => {
+        const x = left + slot * (i + 0.5);
+        if (v > 0) g += `<rect x="${x - wide / 2}" y="${y(v)}" width="${wide}" height="${bottom - y(v)}" rx="${Math.min(4, wide / 3)}" fill="var(--blue)"><title>${tip(i)}</title></rect>`;
+        if (i % every === 0) g += `<text x="${x}" y="${height - 5}" text-anchor="middle">${labels[i]}</text>`;
+      });
+      el.innerHTML = `<svg height="${height}" viewBox="0 0 ${w} ${height}" role="img" aria-label="${esc(el.dataset.label)}">${g}</svg>`;
+    };
+    el.redraw();
+  }
   const money = (v) => usd(v, v % 1 ? 2 : 0);
   const spread = (n, parts) => [...new Set(Array.from({ length: parts }, (_, i) => Math.round(i * (n - 1) / (parts - 1))))];
 
@@ -320,7 +336,7 @@
     const list = callsFor(), t = C.stats(list, range.from, range.to), before = C.stats(list, C.addDays(range.from, -n), C.addDays(range.from, -1));
     const seg = [['revenue', 'Revenue'], ['cash', 'Cash Collected']];
     return `<section class="card pad"><h3 class="label">Agency ${metric === 'revenue' ? 'Revenue' : 'Cash Collected'} · ${range.preset || 'Custom'}</h3>
-      <div class="row head"><div><span class="total lg num">${usd(t[metric])}</span> ${delta(t[metric], before[metric])}</div><div class="tools"><div class="seg">${seg.map(([k, l]) => `<button data-act="metric" data-k="${k}" aria-pressed="${metric === k}">${l}</button>`).join('')}</div><select class="pill chip" data-change="unit" aria-label="Group by">${options(['Daily', 'Weekly', 'Monthly'], unit)}</select></div></div>
+      <div class="row head"><div><span class="total lg num">${usd(t[metric])}</span> ${delta(t[metric], before[metric])}</div><div class="tools"><div class="seg solid">${seg.map(([k, l]) => `<button data-act="metric" data-k="${k}" aria-pressed="${metric === k}">${l}</button>`).join('')}</div><select class="pill chip" data-change="unit" aria-label="Group by">${options(['Daily', 'Weekly', 'Monthly'], unit)}</select></div></div>
       <div class="chart" data-label="Revenue and cash collected over the selected period"></div>
       <div class="legend end">${seg.map(([k, l]) => `<span class="${metric === k ? '' : 'dash'}">${l}</span>`).join('')}</div></section>`;
   }
@@ -547,5 +563,5 @@
     const has = localStorage.getItem('pc:clients') || localStorage.getItem('pc:calls') || localStorage.getItem('pc:settings') || localStorage.getItem('pc:entries') || localStorage.getItem('pc:funnel') || localStorage.getItem('pc:leads');
     $('#app').innerHTML = `<main class="gate"><h1 class="title">The portal now needs a sign-in</h1><p class="mute">Open it at <a class="blue" href="https://org.paidcoaching.com">org.paidcoaching.com</a>.</p>${has ? '<p class="mute">This browser has data from the old version. Download it, then bring it in on the People page.</p><button class="pill main" data-act="oldfile">Download old data</button>' : ''}</main>`;
   }
-  const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, sales, ready, bring, sync, links: () => links, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
+  const App = window.App = { api, start, saved, pages, $, $$, esc, num, usd, usdShort, pct, money, today, day, rangeText, longDay, icon, badge, db, put, newId, callsFor, sales, ready, bring, sync, links: () => links, dayKey, range: () => range, rangeTools, options, openDialog, dialog, lineChart, barChart, spread, render, clientPages, ACT, CHANGE, FORMS, editing: null };
 })();
