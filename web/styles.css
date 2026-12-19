@@ -216,7 +216,7 @@ td .pill{height:28px;font-size:12.5px}
 [data-theme=dark] .sheet th.closer{color:#b49bff}
 .off td:first-child,.off b{color:var(--mute);text-decoration:line-through}
 .tick{width:23px;height:23px;border-radius:50%;border:1.5px solid var(--mute);font-size:12px;line-height:1;color:#fff}
-.tick.setter{border-color:#4a6cf0}.tick.closer{border-color:#7a52dd}
+.tick.un{border-color:#d9483f}.tick.un:hover{background:var(--red-bg)}.tick.setter{border-color:#4a6cf0}.tick.closer{border-color:#7a52dd}
 .tick[aria-pressed=true]{background:var(--mid);border-color:var(--mid);color:var(--card)}.tick.setter[aria-pressed=true]{background:#4a6cf0;color:#fff;border-color:#4a6cf0}.tick.closer[aria-pressed=true]{background:#7a52dd;color:#fff;border-color:#7a52dd}
 .under{padding:14px 16px 8px}.inset{padding:14px 16px 4px}
 .lead{display:grid;grid-template-columns:1.2fr 1.2fr 1.6fr 1fr auto;gap:14px;align-items:center;border-top:1px solid var(--line);padding:9px 0}
