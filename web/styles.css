@@ -338,6 +338,14 @@ dialog .form{padding:12px 20px 0}dialog .error{margin:6px 20px}dialog .actions{p
 /* collapsible side bar */
 .sidehead{display:flex;align-items:center;gap:4px;margin-bottom:8px}.sidehead .brand{flex:1;min-width:0;margin:0}.sidehead .brand span{white-space:nowrap}
 .fold{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--mute)}.fold:hover{background:var(--bg);color:var(--ink)}.fold svg.i{width:16px;height:16px}
-.top .fold{display:none;margin-left:-8px}.top .fold+strong{margin-right:auto}
-@media(min-width:1001px){.noside{grid-template-columns:57px minmax(0,1fr)}.noside .side{display:none}.noside .top .fold{display:grid}}
+.top .fold{display:none}.top .fold+strong{margin-right:auto}
+/* The side bar keeps its width and slides behind the client bar while the page widens over it. */
+@media(min-width:1001px){
+  .shell{transition:grid-template-columns .3s cubic-bezier(.4,0,.2,1)}.rail{z-index:3}.panel{position:relative;z-index:2}
+  .side{width:236px;z-index:1;transition:transform .3s cubic-bezier(.4,0,.2,1),opacity .25s,visibility .3s}
+  .top .fold{display:grid;width:0;margin-right:-12px;opacity:0;visibility:hidden;overflow:hidden;transition:width .3s cubic-bezier(.4,0,.2,1),margin .3s cubic-bezier(.4,0,.2,1),opacity .25s,visibility .3s}
+  .noside{grid-template-columns:57px 0 minmax(0,1fr)}.noside .side{transform:translateX(-100%);opacity:0;visibility:hidden}
+  .noside .top .fold{width:28px;margin:0 0 0 -8px;opacity:1;visibility:visible}
+}
 @media(max-width:1000px){.fold{display:none}}
+@media(prefers-reduced-motion:reduce){.shell,.side,.top .fold{transition:none!important}}

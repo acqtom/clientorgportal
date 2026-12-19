@@ -473,7 +473,15 @@
   const ACT = {
     theme() { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; save('theme', t); },
     // Only hides it, without redrawing, so nothing being typed is lost.
-    side() { const off = $('.shell').classList.toggle('noside'); save('side', !off); $(off ? '.top .fold' : '.side .fold').focus({ preventScroll: true }); dispatchEvent(new Event('resize')); },
+    side() {
+      const shell = $('.shell'), off = shell.classList.toggle('noside'), end = performance.now() + 340; save('side', !off);
+      const follow = () => { // charts keep their width in step with the page while it moves
+        $$('.chart').forEach((el) => el.redraw?.());
+        if (performance.now() < end) return requestAnimationFrame(follow);
+        if (shell.isConnected && shell.classList.contains('noside') === off && (document.activeElement === document.body || document.activeElement.matches('.fold'))) $(off ? '.top .fold' : '.side .fold').focus({ preventScroll: true });
+      };
+      requestAnimationFrame(follow);
+    },
     async signout() { await queue; try { await api('logout', {}); location.replace('/login'); } catch (e) { alert(e.message); } },
     oldfile() {
       const a = document.createElement('a'), old = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, load(k, EMPTY[k])]));
