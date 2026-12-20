@@ -112,12 +112,13 @@
       };
       delete next.auto;
       for (const k of ['prospect', 'email', 'phone', 'date', 'time', 'closer', 'setter', 'type']) next[k] = get(k);
+      if (next.setter !== (c.setter || '')) next.setBy = 'hand';
       let list = old ? db.calls.map((x) => (x.id === id ? next : x)) : [...db.calls, next];
       if (c.nextId && !moved) { list = list.filter((x) => x.id !== c.nextId || x.outcome); delete next.nextId; delete next.movedTo; }
       if (moved && nextDate) {
         const again = outcome === 'Rescheduled';
         next.nextId = newId(); next.movedTo = { date: nextDate, time: get('nextTime') };
-        list.push({ id: next.nextId, offer: offerId, prospect: next.prospect, email: next.email, phone: next.phone, closer: next.closer, setter: next.setter, funnel: next.funnel, type: again ? next.type : 'second', date: nextDate, time: get('nextTime'), bookedOn: again ? next.bookedOn : next.date, outcome: null, pitched: false, revenue: 0, plan: '', payments: [], ...(again ? { movedFrom: next.id } : {}) });
+        list.push({ id: next.nextId, offer: offerId, prospect: next.prospect, email: next.email, phone: next.phone, closer: next.closer, setter: next.setter, ...(next.setBy ? { setBy: next.setBy } : {}), funnel: next.funnel, type: again ? next.type : 'second', date: nextDate, time: get('nextTime'), bookedOn: again ? next.bookedOn : next.date, outcome: null, pitched: false, revenue: 0, plan: '', payments: [], ...(again ? { movedFrom: next.id } : {}) });
       }
       if (!put('calls', list)) return 'Not saved.';
     }, old ? `<button type="button" class="danger" data-act="delcall" data-id="${esc(id)}">Delete call</button>` : '');
@@ -148,7 +149,10 @@
     // A coming call is unconfirmed until its handoff has been sent, or someone ticks a Handoff box. It ticks itself, and anyone can untick it.
     const due = (c) => !c.outcome && c.date >= t && !handed(c), open = (c) => due(c) && !c.checks?.cleared;
     const status = (c) => `<td class="c">${off(c) ? '' : `<button class="tick un" data-act="tick" data-id="${esc(c.id)}" data-k="cleared" aria-pressed="${open(c)}" aria-label="Unconfirmed: ${esc(c.prospect)}" title="${open(c) ? 'No handoff yet. Click to untick' : ''}" ${due(c) ? '' : 'disabled'}>${open(c) ? '✓' : ''}</button>`}</td>`;
-    const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
+    // Filled in from who booked or dialled. Picking someone here always wins.
+    const HOW = { booked: 'Booked the call', spoke: 'Spoke to them in the CRM', dialled: 'Dialled them in the CRM', hand: 'Picked by hand' };
+    const owner = (c) => { const all = [...new Set([...names(o, 'setter'), c.setter].filter(Boolean))]; return all.length ? `<select class="owner ${c.setter ? '' : 'none'}" data-change="owner" data-id="${esc(c.id)}" aria-label="Setter for ${esc(c.prospect)}" title="${c.setter ? HOW[c.setBy] || 'Setter' : 'Nobody has claimed this call yet'}"><option value="">${c.setter ? 'No setter' : '+ Add setter'}</option>${options(all, c.setter)}</select>` : ''; };
+    const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}${owner(c)}</td>
       ${status(c)}${off(c) ? (s.steps.length ? `<td colspan="${s.steps.length}"></td>` : '') : s.steps.map(([g, l]) => tick(c, g, l)).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
     // A lead someone typed in by hand has no CRM link, and always shows.
     const waiting = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5), leads = waiting.filter((l) => !l.link || qualifies(l.phone, s.countries) !== false).sort((a, b) => cameIn(b) - cameIn(a));
@@ -168,6 +172,7 @@
   };
   ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
   CHANGE.person = (v) => { person = v; render(); };
+  CHANGE.owner = (v, d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, setter: v, setBy: 'hand' }); render(); };
   ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !ticked(c, d.k) } }); render(); };
   ACT.endday = (d) => { put('ended', { ...db.ended, [d.k]: !db.ended[d.k] }); render(); };
   ACT.editchecks = (d) => {

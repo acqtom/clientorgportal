@@ -50,6 +50,12 @@ function merge(b, kind, record, now, last) {
 // ---------- booked calls ----------
 // A call marked as a no-show only because it had no recording. Anything firmer replaces it: a late recording, a cancellation, a new time or a person.
 const MISSED = 'Missed', unmiss = (b, c) => { if (c.auto !== MISSED) return; c.outcome = null; delete c.auto; delete c.summary; b.touch('calls', c.id); };
+// Who a call belongs to, and why: they booked it, spoke to the person, or dialled them. Booking it beats the other two. What someone picked by hand stays, even "no setter".
+function claim(b, call, name, how) {
+  if (!call || !name || call.setBy === 'hand' || (call.setter && !(how === 'booked' && ['spoke', 'dialled'].includes(call.setBy)))) return;
+  call.setter = name; call.setBy = how; b.touch('calls', call.id);
+}
+const setterOf = (b, u) => { const p = rep(b.team, u); return p?.role === 'setter' ? p.name : ''; };
 const fresh = (b, id, o) => ({ id, offer: b.offer, prospect: '', email: '', phone: '', date: '', time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: '', ...o });
 const typeOf = (b, c) => ([...b.calls.values()].some((x) => x.id !== c.id && same(x, c) && took(x) && starts(x) < starts(c)) ? 'second' : 'first');
 const closerOf = (b, who) => { const p = rep(b.team, who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
@@ -69,6 +75,7 @@ function meetings(b, list) {
       }
       taken.add(to);
     }
+    claim(b, b.calls.get(to), setterOf(b, m.by), 'booked');
     b.known.set(ref, { to, was: now, ...(m.up ? { up: m.up } : {}) });
   }
   // A rescheduled call points at the one that replaced it, and keeps its first booking date.
@@ -76,6 +83,7 @@ function meetings(b, list) {
     if (!a || !z || a === z || z.movedFrom || a.nextId) continue;
     unmiss(b, a);
     Object.assign(z, { movedFrom: a.id, bookedOn: a.bookedOn, type: a.type }); Object.assign(a, { nextId: z.id, movedTo: { date: z.date, time: z.time } }); if (!a.outcome || a.outcome === 'Cancelled') a.outcome = 'Rescheduled';
+    if (a.setter && !z.setter && !z.setBy) Object.assign(z, { setter: a.setter, ...(a.setBy ? { setBy: a.setBy } : {}) }); // a moved call stays with its setter
     b.touch('calls', a.id); b.touch('calls', z.id);
   }
 }
@@ -93,7 +101,7 @@ const shown = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_Y
 const FIVE = 5 * 6e4, TALK = 2 * 60, WEEKS = 21 * 864e5;
 // Returns the day's numbers as [kind, id, n].
 function crmDay(b, { day, leads, dials }, link) {
-  const setters = b.team.filter((p) => p.role === 'setter'), who = (u) => { const p = rep(b.team, u); return p?.role === 'setter' ? p.name : ''; }, only = setters.length === 1 ? setters[0].name : '', out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at);
+  const setters = b.team.filter((p) => p.role === 'setter'), who = (u) => setterOf(b, u), only = setters.length === 1 ? setters[0].name : '', out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at);
   for (const l of leads) {
     const ref = 'lead:' + l.ref, last = b.known.get(ref), now = { name: l.name || 'No name', email: l.email, phone: l.phone };
     if (!l.email && !l.phone) continue;
@@ -127,10 +135,24 @@ function crmDay(b, { day, leads, dials }, link) {
 function credit(b) {
   const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).map(([, v]) => v).sort((x, y) => y.at - x.at), from = dayOf(Date.now() - 14 * 864e5);
   for (const c of b.calls.values()) {
-    if (c.setter || c.date < from) continue;
+    if (c.setter || c.setBy === 'hand' || c.date < from) continue;
     const t = talks.find((x) => same(x, c) && dayOf(x.at) <= c.date && dayOf(x.at + 14 * 864e5) >= c.date);
-    if (t) { c.setter = t.by; b.touch('calls', c.id); }
+    if (t) claim(b, c, t.by, 'spoke');
   }
+}
+// Calls nobody has claimed, so the CRM can be asked who has been dialling that person. A call that has begun is asked about once more, then left.
+const CLAIM = 14;
+const startOf = (c) => wall(`${c.date}T${c.time || '23:59'}:00`);
+const unclaimed = (b, today, after) => [...b.calls.values()].filter((c) => !c.setter && c.setBy !== 'hand' && c.id > after && (c.email || tel(c.phone)) && c.date >= C.addDays(today, -CLAIM) && c.date <= C.addDays(today, CLAIM) && !b.known.get('claim:' + c.id)?.done).sort((x, y) => (x.id < y.id ? -1 : 1));
+// asked: [{ id, contact, dials }]. The last setter to dial before it was booked gets it, or else the first to dial after. Someone who got through comes before someone who didn't.
+function dialled(b, asked, now) {
+  for (const { id, contact, dials } of asked) {
+    const c = b.calls.get(id); if (!c) continue;
+    const mine = dials.map((d) => ({ ...d, by: setterOf(b, d.user) })).filter((d) => d.by && d.at <= startOf(c)).sort((x, y) => y.at - x.at), before = mine.filter((d) => dayOf(d.at) <= c.bookedOn);
+    claim(b, c, (before.find((d) => d.answered) || before[0] || mine.at(-1))?.by, 'dialled');
+    b.known.set('claim:' + id, { at: startOf(c), ...(contact ? { contact } : {}), ...(startOf(c) < now ? { done: true } : {}) });
+  }
+  for (const [k, v] of b.known) if (k.startsWith('claim:') && v.at < now - 2 * CLAIM * 864e5) b.known.delete(k);
 }
 // Daily numbers follow the same rule as fields. Zeros are saved only to correct an earlier number.
 async function numbers(q, offer, service, list) {
@@ -202,4 +224,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id);
 }
-module.exports = { open, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { open, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };

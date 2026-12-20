@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 const { one, all, run, transaction } = require('./db.js');
 const { Stop, need } = require('./stop.js');
-const { dayOf, clockOf, dayStart, str } = require('./common.js');
+const { dayOf, clockOf, dayStart, pool, str } = require('./common.js');
 const { addDays } = require('./web/calc.js');
 const payments = require('./payments.js'), { CALENDARS, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
 
@@ -49,6 +49,7 @@ async function saveFound(q, c, found, calendar) {
   if (found.unpicked) records.unpick(b, found.unpicked);
   const nums = found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id)) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
   if (found.recordings) records.recordings(b, found.recordings);
+  if (found.claims) records.dialled(b, found.claims, Date.now());
   if (found.match) { records.matchRecordings(b, calendar); if (calendar) records.noShows(b, found.match); }
   if (found.read) records.logCall(b, ...found.read);
   changed = await b.save();
@@ -72,6 +73,11 @@ async function readNext(c, s, ctx, at) {
     return { read: [ref, said], next: { ...at, after: ref } };
   }
   return { next: null };
+}
+// The next few booked calls with no setter. Two at a time, to stay inside the CRM's limit.
+async function claimNext(c, s, ctx, at) {
+  const due = records.unclaimed(await records.open(direct, c.offer, c.service), dayOf(Date.now()), at.after).slice(0, 8);
+  return due.length ? { claims: await pool(due, (call) => s.dialled(ctx, call), 2), next: { step: 'claim', after: due.at(-1).id } } : { next: { step: 'hand', after: '' } };
 }
 // The next booked call whose setter call can be turned into a handoff.
 async function handNext(c, s, ctx, at) {
@@ -102,7 +108,7 @@ async function step(c, s, ctx, at, state, done) {
     const { rows, next } = await s.page(ctx.key, at, s.everything ? 0 : state.since);
     return { next, alive: await keep(c, next ? { since: state.since, began: state.began, at: next } : done, !next, (q) => savePayments(q, c, rows)) };
   }
-  const found = at.step === 'match' ? { match: { from: dayStart(state.range.from), began: state.began, seen: ctx.calendarSeen }, next: { step: 'read', after: '', from: state.range.from } } : at.step === 'read' ? await readNext(c, s, ctx, at) : at.step === 'hand' ? await handNext(c, s, ctx, at) : await s.page(ctx, at, state.range);
+  const found = at.step === 'match' ? { match: { from: dayStart(state.range.from), began: state.began, seen: ctx.calendarSeen }, next: { step: 'read', after: '', from: state.range.from } } : at.step === 'read' ? await readNext(c, s, ctx, at) : at.step === 'claim' ? await claimNext(c, s, ctx, at) : at.step === 'hand' ? await handNext(c, s, ctx, at) : await s.page(ctx, at, state.range);
   const next = found.next, alive = await keep(c, next ? { ...state, at: next } : done, !next, (q) => (found.hand ? saveHandoff(q, c, found.hand) : saveFound(q, c, found, ctx.calendar)));
   if (alive && found.hand) await post(c.offer, found.hand.call).catch((e) => { if (!(e instanceof Stop)) throw e; }); // the problem is shown on the Slack or Discord row
   return { next, alive };

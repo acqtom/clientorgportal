@@ -51,3 +51,11 @@ test('monthly pace: first day, last day and a target already hit', () => {
   const a = M.pace(0, 3100, '2026-12-01', 31); assert.deepEqual([a.on, a.short, Math.round(a.need)], [false, 100, 103]); const b = M.pace(3000, 3100, '2026-12-31', 31); assert.deepEqual([b.left, b.need, b.on], [0, 100, false]);
   const c = M.pace(4000, 3100, '2026-12-10', 31); assert.deepEqual([c.rest, c.need, c.on], [0, 0, true]); assert.equal(M.pace(1000, 3100, '2026-12-10', 31).on, true);
 });
+
+test('sales ops: says whose call it is, once', () => {
+  const s0 = base('discordops', data([call('a', { setter: '' }), call('b', { setter: '', outcome: 'Cancelled' }), call('c', { setter: 'Lou' }), call('old', { setter: '', date: '2026-12-18' })]));
+  const d = data([call('a', { setBy: 'dialled' }), call('b', { setBy: 'hand', outcome: 'Cancelled' }), call('c', { setBy: 'booked' }), call('old', { date: '2026-12-18' })]), r = B.discordops(d, s0), l = r.text.split('\n'); assert.equal(l.length, 3);
+  assert.equal(l[0], '🙋 **Lead a** (Sun, Dec 20 at 3:00 PM ET) is now <@123456789012345678>’s call (has been dialling this lead).'); assert.match(l[1], /call\. It still needs a new time\.$/); assert.match(l[2], /call, not \*\*Lou\*\*’s \(booked it\)/); assert.equal(B.discordops(d, r.state).text, '');
+  const many = (setter) => data(Array.from({ length: 9 }, (_, i) => call('n' + i, { setter }))); assert.equal(B.discordops(many('Kim'), base('discordops', many(''))).text, '🙋 **9 calls now have a setter:** **Kim** 9.');
+  const before = base('discordops', many('')); for (const k in before.calls) before.calls[k].length = 3; assert.equal(B.discordops(many('Kim'), before).text, '', 'quiet the first time after this was added');
+});

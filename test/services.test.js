@@ -33,6 +33,8 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
       if (p.endsWith('/calendars/events')) return send({ events: q.get('calendarId') === 'cal1' ? S.ghlEvents : [{ id: 'onb', contactId: 'con2', startTime: iso(soon), appointmentStatus: 'confirmed' }] });
       if (p.endsWith('/users/')) return send({ users: [{ id: 'u1', name: 'Alonzo Diaz', email: 'alonzo@x.co' }, { id: 'u2', name: 'Ben Carter', email: 'ben@x.co' }] });
       if (p.endsWith('/contacts/search')) { const v = body.filters[0].value; return send({ contacts: [c1, c2].filter((c) => c.dateAdded >= v.gte && c.dateAdded <= v.lte) }); }
+      if (p.endsWith('/contacts/search/duplicate')) { S.dupes = (S.dupes || 0) + 1; return send({ contact: q.get('email') === 'bo@x.co' || q.get('number') === '+13055550177' ? { id: 'con2' } : null }); }
+      if (p.endsWith('/messages/export') && q.get('contactId')) return send({ messages: (S.rang || []).filter((x) => x.dateAdded >= q.get('startDate') && x.dateAdded <= q.get('endDate')), nextCursor: null });
       if (p.includes('/contacts/con')) return send({ contact: p.endsWith('con1') ? c1 : c2 });
       if (p.endsWith('/messages/export')) return send({ messages: [['m1', 'con1', 12e4, 300, 'completed'], ['m2', 'con1', 36e5, 0, 'no-answer'], ['m3', 'con9', 2 * 36e5, 45, 'completed'], ['m4', 'con9', 3 * 36e5, 10, 'completed']].map(([id, contactId, after, callDuration, callStatus]) => ({ id, contactId, userId: 'u1', direction: 'outbound', dateAdded: iso(noon + after), meta: { callDuration, callStatus } })).filter((m) => m.dateAdded >= q.get('startDate') && m.dateAdded <= q.get('endDate')), nextCursor: null });
       if (p.endsWith('/transcription')) return S.transcriptReady ? send([{ mediaChannel: 2, startTime: 5, transcript: talkText }, { mediaChannel: 1, startTime: 1, transcript: 'Hi Ana, what made you book?' }]) : send({}, 404);
@@ -139,6 +141,19 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     const e = await map('entries'), k = (m) => e[`${IB}|Alonzo|${yesterday}|${m}`]; assert.deepEqual(['leads', 'fast', 'newDials', 'outDials', 'answered', 'conversations'].map(k), [2, 1, 2, 2, 2, 1], 'ten seconds of voicemail is not an answer');
     assert.equal((await calls()).find((c) => c.email === 'ana@x.co').setter, 'Alonzo'); assert.equal(k('bookings'), 1, 'credited to the setter who spoke to her');
     await save(['entries', `${IB}|Alonzo|${yesterday}|leads`, 9]); await run('ghl'); assert.equal((await map('entries'))[`${IB}|Alonzo|${yesterday}|leads`], 9, 'typed numbers stay');
+  });
+
+  await t.test('who each booked call belongs to', async () => {
+    const offer = 'own', mine = async () => Object.fromEntries((await calls()).filter((c) => c.offer === offer).map((c) => [c.prospect, [c.setter, c.setBy]])), ring = (userId, at, o) => ({ id: 'r' + at, contactId: 'con2', userId, direction: 'outbound', dateAdded: iso(at), meta: { callStatus: 'no-answer', callDuration: 0 }, ...o });
+    const c = (id, o) => ['calls', 'own-' + id, { id: 'own-' + id, offer, prospect: id, email: '', phone: '', date: today, time: '23:59', type: 'first', closer: 'Ben', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: today, ...o }];
+    await save(['clients', offer, { id: offer, name: 'Own', team: [{ name: 'Ben', role: 'closer' }, { name: 'Alonzo', role: 'setter' }, { name: 'Kim', role: 'setter' }] }], c('rung', { email: 'bo@x.co' }), c('phone', { phone: '305 555 0177' }), c('cleared', { email: 'bo@x.co', setBy: 'hand' }), c('stranger', { email: 'who@x.co' }), c('gone', { email: 'who@x.co', date: yesterday }));
+    S.rang = [ring('u2', now - 5e5), ring('u1', now - 9e5), ring('u1', now - 8e5, { direction: 'inbound' }), ring('u1', now - 7e5, { contactId: 'someone-else' })]; const was = S.ghlEvents;
+    S.ghlEvents = [{ id: 'own1', contactId: 'con1', startTime: iso(soon), dateAdded: iso(noon), appointmentStatus: 'confirmed', assignedUserId: 'u2', createdBy: { source: 'calendar_page', userId: 'u1' } }, { id: 'own2', contactId: 'con2', startTime: iso(soon + 36e5), dateAdded: iso(noon), appointmentStatus: 'confirmed', assignedUserId: 'u2', createdBy: { source: 'third_party', userId: 'u2' } }];
+    await good('ghl', 'pit-good-token', { location: 'LOC1234567890', only: 'sales' }, offer); await run('ghl', offer); const got = await mine();
+    assert.deepEqual([got.rung, got.phone, got['Ana Smith'], got['Bo Lee']], [['Alonzo', 'dialled'], ['Alonzo', 'dialled'], ['Alonzo', 'booked'], ['Alonzo', 'dialled']], 'a closer who booked or dialled is not the setter'); assert.deepEqual([got.cleared, got.stranger, got.gone], [['', 'hand'], ['', undefined], ['', undefined]]);
+    const n = S.dupes; await run('ghl', offer); assert.equal(S.dupes, n + 1, 'a call that is over is asked about once, and a coming one every time');
+    const ana = (await calls()).find((x) => x.offer === offer && x.prospect === 'Ana Smith'); await save(['calls', ana.id, { ...ana, setter: 'Kim', setBy: 'hand' }]); await run('ghl', offer); assert.deepEqual((await mine())['Ana Smith'], ['Kim', 'hand'], 'a choice made by hand stays');
+    S.ghlEvents = was; assert.equal((await post('save', { del: [['clients', offer]] })).status, 200);
   });
 
   await t.test('handoffs: written once, posted once', async () => {

@@ -32,12 +32,14 @@ const race = (d, from = month(d), to = d.today) => M.race(setters(d).map((p) => 
 
 // #sales-ops: every change to the calendar, with what to do about it.
 function ops(d, was) {
-  const P = people(d), lines = [], added = [], now = { base: 1, calls: recall(d, (c) => [c.date, c.time || '', c.outcome || '']) };
+  const P = people(d), lines = [], added = [], now = { base: 1, calls: recall(d, (c) => [c.date, c.time || '', c.outcome || '', c.setter || '']) }, claimed = [];
   if (!was.base) return { state: now };
   const todo = (c, text) => (c.setter ? `${P.tag(c.setter)}, ${text}` : `No setter on this one: ${text}`);
   for (const c of d.calls) {
     const next = now.calls[c.id], old = was.calls?.[c.id]; if (!next) continue;
     const who = P.name(c.prospect), rep = c.closer ? ` with ${P.name(c.closer)}` : '', fresh = c.date >= C.addDays(d.today, -RECENT);
+    // Someone took a call. Calls remembered before setters were don't count as news.
+    if (c.setter && old?.[3] != null && c.setter !== old[3] && c.date >= d.today && (c.outcome || '') === old[2]) claimed.push([c, old[3]]);
     if (c.outcome && c.outcome !== old?.[2]) {
       if (!fresh || (!old && c.movedFrom && OFF.includes(c.outcome))) continue;
       const after = d.calls.find((x) => x.id === c.nextId);
@@ -51,9 +53,16 @@ function ops(d, was) {
         Disqualified: () => `⛔ ${who} was **disqualified**${rep}.`,
       }[c.outcome]?.());
     } else if (!c.outcome && c.date >= d.today) {
-      if (!old) { if (!c.movedFrom) added.push(`📅 **New call:** ${who} · ${when(c.date, c.time)}${rep}${c.setter ? `, set by ${P.name(c.setter)}` : ''}`); }
+      if (!old) { if (!c.movedFrom) added.push(`📅 **New call:** ${who} · ${when(c.date, c.time)}${rep}${c.setter ? `, set by ${P.name(c.setter)}` : ', no setter yet'}`); }
       else if (old[0] !== next[0] || old[1] !== next[1]) lines.push(`🔁 ${who} **moved** to ${when(c.date, c.time)}${rep}.`);
     }
+  }
+  if (claimed.length > 6) { // the CRM can fill in a whole calendar at once
+    const n = new Map(); for (const [c] of claimed) n.set(c.setter, (n.get(c.setter) || 0) + 1);
+    lines.push(`🙋 **${claimed.length} calls now have a setter:** ${[...n].map(([p, x]) => `${P.name(p)} ${x}`).join(', ')}.`);
+  } else for (const [c, from] of claimed) {
+    const lost = ['No-Show', 'Cancelled'].includes(c.outcome) || (c.outcome === 'Rescheduled' && !c.movedTo?.date), why = { booked: 'booked it', spoke: 'spoke to this lead', dialled: 'has been dialling this lead' }[c.setBy];
+    lines.push(`🙋 ${P.name(c.prospect)} (${when(c.date, c.time)}) is now ${P.tag(c.setter)}’s call${from ? `, not ${P.name(from)}’s` : ''}${why ? ` (${why})` : ''}.${lost ? ' It still needs a new time.' : ''}`);
   }
   const out = [...lines.filter(Boolean), ...(added.length > 10 ? [`📅 **${added.length} new calls** were added to the calendar.`] : added)]; // a calendar connected for the first time brings many at once
   return { state: now, text: out.join('\n'), users: [...P.users] };

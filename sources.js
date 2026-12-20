@@ -30,6 +30,8 @@ const calendly = {
     await try1('user', me.uri); return { label: `${str(me.name)}, only their own calls`, scope: 'user', uri: str(me.uri) };
   },
   first: (r) => ({ step: 'meet', ...span(r), cursor: '' }),
+  // Someone on the team who booked for the lead. Without permission to see them, the call is just not credited this way.
+  user(c, uri) { const id = /\/users\/([\w-]+)$/.exec(uri)?.[1]; return !id ? {} : (c.memo[uri] ??= get(this, this.url(`/users/${id}`), this.auth(c.key)).then((r) => ({ name: str(r.resource?.name), email: low(r.resource?.email) }), (e) => { if ([400, 403, 404].includes(e.code)) return {}; throw e; })); },
   // Every event that can be booked, plus any booked around now that the first list leaves out. Some keys may only read bookings.
   async events(c) {
     const now = Date.now(), all = async (path, q) => {
@@ -61,7 +63,7 @@ const calendly = {
       const host = e.event_memberships?.[0] || {}, qa = (p.questions_and_answers || []).find((q) => /phone|mobile|whatsapp|cell/i.test(q.question));
       return meeting(id(e.uri), ms(e.start_time), {
         prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: FUNNEL, booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
-        outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
+        by: p.invitee_scheduled_by ? await this.user(c, p.invitee_scheduled_by) : {}, outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
       });
     })).filter(Boolean);
     return { meetings, unpicked: c.extra.pick?.length ? events.filter((e) => !picked(c.extra, e)).map((e) => id(e.uri)) : [], next: r.pagination?.next_page_token ? { ...at, cursor: r.pagination.next_page_token } : null };
@@ -79,7 +81,7 @@ const ghl = {
     if (!c.memo.gt) try { return await ask({ gte: from, lte: to }); } catch (e) { if (![400, 422].includes(e.code)) throw e; c.memo.gt = true; }
     return ask({ gt: from, lt: to });
   },
-  messages(c, from, to, cursor) { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder: 'asc', ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
+  messages(c, from, to, cursor, contactId) { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder: 'asc', ...(contactId ? { contactId } : {}), ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
   async calendars(c) { return list(ghl, (await ghl.call(c.key, '/calendars/', { locationId: c.extra.location }, null, '2021-04-15')).calendars); },
   users(c) { return c.memo.users ??= ghl.call(c.key, '/users/', { locationId: c.extra.location }).then((r) => new Map(list(ghl, r.users).map((u) => [u.id, { name: str(u.name || `${u.firstName || ''} ${u.lastName || ''}`), email: low(u.email) }]))); },
   person: (x = {}) => ({ name: str(x.name || x.contactName || [x.firstName, x.lastName].filter(Boolean).join(' ') || [x.firstNameLowerCase, x.lastNameLowerCase].filter(Boolean).join(' ') || x.email || x.phone), email: low(x.email), phone: str(x.phone) }),
@@ -100,7 +102,7 @@ const ghl = {
       const events = list(ghl, (await ghl.call(c.key, '/calendars/events', { locationId: c.extra.location, calendarId: cal.id, startTime: Date.parse(at.from), endTime: Date.parse(at.to) }, null, '2021-04-15')).events).filter((e) => e.contactId && ms(e.startTime, zone));
       const meetings = await pool(events, async (e) => {
         const old = c.known.get('call:' + e.id)?.was, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await ghl.contact(c, e.contactId);
-        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, funnel: FUNNEL, booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
+        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, by: users.get(e.createdBy?.userId) || {}, funnel: FUNNEL, booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
       });
       return { meetings, next: { ...at, i: at.i + 1 } };
     }
@@ -119,7 +121,15 @@ const ghl = {
       cursor = r1.nextCursor; if (!cursor || !r1.messages.length) break;
     }
     await pool(dials.filter((d) => d.answered && d.secs >= CONVERSATION && !c.known.has('talk:' + d.id)), async (d) => { Object.assign(d, { who: await ghl.contact(c, d.lead) }); });
-    return { day: at.day, leads, dials, next: through(r, at) };
+    return { day: at.day, leads, dials, next: at.day < r.today ? through(r, at) : { step: 'claim', after: '' } };
+  },
+  // Every time someone rang the person on this booked call, in the two weeks before it.
+  async dialled(c, call) {
+    const find = async (q) => { try { return (await ghl.call(c.key, '/contacts/search/duplicate', { locationId: c.extra.location, ...q })).contact?.id; } catch (e) { if ([400, 404, 422].includes(e.code)) return; throw e; } };
+    const digits = call.phone.replace(/\D/g, ''), number = call.phone.trim().startsWith('+') ? '+' + digits : digits.length === 10 ? '+1' + digits : digits.length > 10 ? '+' + digits : '';
+    const contact = c.known.get('claim:' + call.id)?.contact || (call.email && await find({ email: call.email })) || (number && await find({ number })); if (!contact) return { id: call.id, dials: [] };
+    const users = await ghl.users(c), end = Math.min(Date.now(), dayStart(addDays(call.date, 1))), got = list(ghl, (await ghl.messages(c, new Date(dayStart(addDays(call.date, -14))).toISOString(), new Date(end).toISOString(), '', contact)).messages);
+    return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ at: ms(x.dateAdded), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(x.meta?.callStatus) && (Number(x.meta?.callDuration) || 0) >= 30 })) };
   },
   async transcript(c, id) {
     let r; try { r = await ghl.call(c.key, `/conversations/locations/${c.extra.location}/messages/${encodeURIComponent(id)}/transcription`, null, null, '2021-04-15'); } catch (e) { if ([400, 404, 422].includes(e.code)) return ''; throw e; }
