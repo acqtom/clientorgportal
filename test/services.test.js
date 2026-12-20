@@ -68,7 +68,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
       const r = (token, done) => ({ token, landed_at: iso(noon), submitted_at: done ? iso(noon + 6e4) : '0001-01-01T00:00:00Z' }); return send({ total_items: 2, items: q.get('response_type') === 'started' ? [r('t3'), r('t4')] : [r('t1', 1), r('t2', 1)] });
     }
     if (p.startsWith('/vturb')) {
-      if (h['x-api-token'] !== 'vturb-good' || h['x-api-version'] !== 'v1') return send({}, 401); if (p.endsWith('/players/list')) return send([{ id: 'p1', name: 'Main VSL' }, { id: 'p2', name: 'Thanks video' }]);
+      assert.equal(h['user-agent'], 'client-portal/1.0'); if (h['x-api-token'] === 'vturb-noplan') return send({ error: 'no', code: 516 }, 401); if (h['x-api-token'] !== 'vturb-good' || h['x-api-version'] !== 'v1') return send({ error: 'invalid credentials' }, 401); if (p.endsWith('/players/list')) return send([{ id: 'p1', name: 'Main VSL' }, { id: 'p2', name: 'Thanks video' }]);
       return send([{ date_key: yesterday, total_viewed: 250, total_viewed_device_uniq: 200, total_started: 120, total_started_device_uniq: 100, engagement_rate: body.player_id === 'p1' ? 45.5 : 80 }]);
     }
     if (p.startsWith('/slack') || p.startsWith('/discord')) { if (S.postFails) return send({}, 404); S.posts.push([p, body]); res.writeHead(p.startsWith('/slack') ? 200 : 204); return res.end(); }
@@ -219,6 +219,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     await good('meta', 'meta-good-token', { account: 'act_1234567890' }); await run('meta'); const got = []; for (const m of ['meta', 'clicks', 'visits', 'cpm', 'ctr', 'hook']) got.push(await f('VSL', m)); assert.deepEqual(got, [220, 60, 45, 73.33, 2, 30]); // every campaign counts, whatever its name
     await save(['funnel', `${IB}|VSL|${yesterday}|clicks`, 41]); S.spend = 120; await run('meta'); assert.deepEqual([await f('VSL', 'meta'), await f('VSL', 'clicks')], [240, 41]);
     assert.match((await connect('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/nothere1' })).body.error, /isn’t in/); await good('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/abc123XY?utm=1' }); await run('typeform'); assert.deepEqual([await f('VSL', 'started'), await f('VSL', 'submitted')], [4, 2]);
+    assert.match((await connect('vturb', 'vt_live_' + 'a'.repeat(40), {})).body.error, /separate key for stats/); assert.match((await connect('vturb', 'vturb-noplan', {})).body.error, /plan/); assert.match((await connect('vturb', 'vturb-wrong', {})).body.error, /didn’t accept/);
     assert.match((await connect('vturb', 'vturb-good', {})).body.error, /Main VSL, Thanks video/); await good('vturb', 'vturb-good', { video: 'main', confirm: 'Thanks video' }); await run('vturb'); assert.deepEqual([await f('VSL', 'vslVisits'), await f('VSL', 'play'), await f('VSL', 'engage'), await f('VSL', 'confirm')], [200, 50, 45.5, 80]);
   });
 

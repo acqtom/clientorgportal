@@ -272,10 +272,12 @@ const typeform = {
 };
 
 const vturb = {
-  name: 'VTurb', access: 'Make a new token under Settings, Analytics API.',
-  call: (key, path, body) => get(vturb, `${base('VTURB', 'https://analytics.vturb.net')}${path}`, { 'X-Api-Token': key, 'X-Api-Version': 'v1' }, body),
+  name: 'VTurb', access: 'Make a new key at app.vturb.com/settings/analytics-api.',
+  fail(status, out) { if (status === 401 && (out?.code || /does not have access/i.test(out?.error || ''))) return 'VTurb says this account or plan can’t use the Analytics API. Check the plan with VTurb.'; },
+  call: (key, path, body) => get(vturb, `${base('VTURB', 'https://analytics.vturb.com')}${path}`, { 'X-Api-Token': key, 'X-Api-Version': 'v1', 'User-Agent': 'client-portal/1.0' }, body),
   days: (c, id, from, to) => vturb.call(c.key, '/sessions/stats_by_day', { player_id: id, start_date: `${from} 00:00:00`, end_date: `${to} 23:59:59`, timezone: ZONE }),
   async check(key, extra) {
+    need(!/^vt_/i.test(key), 'That token is for managing videos, not for stats. VTurb has a separate key for stats: go to app.vturb.com/settings/analytics-api, generate a key there and paste that one.');
     const all = list(vturb, await vturb.call(key, '/players/list')), names = all.slice(0, 8).map((p) => str(p.name)).join(', ');
     const find = (v, what) => { const x = low(v), hit = all.filter((p) => low(p.id) === x || low(p.name) === x), near = hit.length ? hit : all.filter((p) => low(p.name).includes(x)); need(near.length === 1, near.length ? `More than one video matches “${str(v)}”. Type its full name.` : `There’s no video called “${str(v)}”. Yours include: ${names}.`); return near[0]; };
     need(all.length, 'There are no videos in that VTurb account.'); need(extra.video || all.length === 1, `Type the name of the sales video. Yours include: ${names}.`);
