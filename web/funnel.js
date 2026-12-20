@@ -45,14 +45,15 @@
       ${before?.s.cash ? `<p class="mute gapt">${name(C.addMonths(first, -1))} winner: <b>${esc(before.p)}</b> with ${usdShort(before.s.cash)}</p>` : ''}</section>`;
   }
   // One closer has nobody to race, so they see their commission for the calendar month, whatever dates are picked.
+  // All the cash is theirs, including payments that match no booked call.
   function closerMonth(o, p) {
     const t = today(), first = t.slice(0, 8) + '01', left = C.span(t, C.addMonths(first, 1)) - 2, name = (d) => day(d, { month: 'long' }), all = callsFor(o.id), mine = all.filter((c) => c.closer === p.name), money = (n) => usdShort(Math.round(n));
-    const s = C.stats(mine, first, t), before = C.stats(mine, C.addMonths(first, -1), C.addDays(first, -1)).cash, other = C.stats(all, first, t).cash - s.cash, share = (n) => (p.rate ? money(n * p.rate / 100) : '—');
+    const s = C.stats(mine, first, t), cash = C.stats(all, first, t).cash, before = C.stats(all, C.addMonths(first, -1), C.addDays(first, -1)).cash, other = cash - s.cash, share = (n) => (p.rate ? money(n * p.rate / 100) : '—');
     const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
     return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
-      <div class="month"><b class="num">${share(s.cash)}</b><span class="mute">${p.rate ? `${p.rate}% of ${usdShort(s.cash)} collected` : document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span></div>
-      <div class="tally duo">${tile('Cash collected', usdShort(s.cash), 'From their calls this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile('On pace for', share(s.cash / +t.slice(8) * C.daysInMonth(t)), 'Commission by the end of the month at this rate')}${tile(`${name(C.addMonths(first, -1))} commission`, share(before), 'Their commission for all of last month')}</div>
-      ${other >= 1 ? `<p class="mute gapt">Another ${money(other)} came in this month that isn’t linked to one of their calls, so it isn’t counted here.</p>` : ''}</section>`;
+      <div class="month"><b class="num">${share(cash)}</b><span class="mute">${p.rate ? `${p.rate}% of ${usdShort(cash)} collected` : document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span></div>
+      <div class="tally duo">${tile('Cash collected', usdShort(cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile('On pace for', share(cash / +t.slice(8) * C.daysInMonth(t)), 'Commission by the end of the month at this rate')}${tile(`${name(C.addMonths(first, -1))} commission`, share(before), 'Their commission for all of last month')}</div>
+      ${other >= 1 ? `<p class="mute gapt">This includes ${money(other)} from people who don’t match one of their booked calls.</p>` : ''}</section>`;
   }
   let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {

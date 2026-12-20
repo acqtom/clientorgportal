@@ -61,3 +61,8 @@ test('sales ops: says whose call it is, once', () => {
   const many = (setter) => data(Array.from({ length: 9 }, (_, i) => call('n' + i, { setter }))); assert.equal(B.discordops(many('Kim'), base('discordops', many(''))).text, '🙋 **9 calls now have a setter:** **Kim** 9.');
   const before = base('discordops', many('')); for (const k in before.calls) before.calls[k].length = 3; assert.equal(B.discordops(many('Kim'), before).text, '', 'quiet the first time after this was added');
 });
+
+test('a lone closer gets all the cash, and two closers only their own', () => {
+  const calls = [call('a', { outcome: 'Closed', payments: paid(1000) }), call('loose', { closer: '', setter: '', date: '', bookedOn: '', payments: paid(400) })], two = data([]).team.concat({ name: 'Cy', role: 'closer' });
+  for (const [k, one, own] of [['discordeod', /Ben\*\* .*close rate · \$1,400/, /Ben\*\* .*close rate · \$1,000/], ['discordboard', /Ben\*\* · \$1,400/, /Ben\*\* · \$1,000/]]) { assert.match(B[k](data(calls), {}, true).text, one); assert.match(B[k](data(calls, { team: two }), {}, true).text, own); }
+});

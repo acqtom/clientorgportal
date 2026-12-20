@@ -27,6 +27,8 @@ function progress(d, p) {
   return [['dials', 'dials', M.dials(e) || 0], ['answered', 'connections', e.answered || 0], ['booked', 'booked', x.booked], ['commission', 'commission', Math.round(x.cash * (p.rate || 0) / 100)]]
     .filter(([k]) => goals[k] > 0).map(([k, label, n]) => ({ k, n, goal: goals[k], hit: n >= goals[k], text: k === 'commission' ? `${usd(n)}/${usd(goals[k])} ${label}` : `${n}/${goals[k]} ${label}` }));
 }
+// A lone closer gets all the cash, including payments that match no booked call.
+const sole = (list, cash) => (list.length === 1 ? [{ ...list[0], cash }] : list);
 const month = (d) => d.today.slice(0, 8) + '01';
 const race = (d, from = month(d), to = d.today) => M.race(setters(d).map((p) => p.name), d.sales, from, to, C.stats);
 
@@ -90,12 +92,12 @@ function board(d, was, ask) {
   if (was.base && was.month !== first) { const from = C.addMonths(first, -1), [w] = race(d, from, C.addDays(first, -1)); if (w?.s.cash > 0) parts.push(`🏆 **${name(from)} winner:** ${P.tag(w.p)} with ${usd(w.s.cash)} collected. That’s the ${usd(M.PRIZE)}! Everyone starts from zero today.`); }
   else if (was.base && top && top !== was.leader) parts.push(was.leader ? `🔥 ${P.tag(top)} just took **first place** from ${P.name(was.leader)}, with ${usd(list[0].s.cash)} this month.` : `🔥 ${P.tag(top)} takes the early lead in the ${usd(M.PRIZE)} race, with ${usd(list[0].s.cash)}.`);
   if (ask || (was.base && due)) {
-    const closers = M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer');
+    const closers = sole(M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer'), C.stats(d.sales, first, d.today).cash);
     parts.push([`🏆 **Setter leaderboard** · ${name(first)} · ${left ? `${s(left, 'day')} left` : 'last day'}`,
       ...list.map((x, i) => `${x.s.cash > 0 ? ['🥇', '🥈', '🥉'][i] || `${i + 1}.` : '▫️'} ${P.name(x.p)} · ${usd(x.s.cash)} · ${units(x.s)}`),
       top ? `First place on the last day wins **${usd(M.PRIZE)} cash**.` : `Nobody has cash in yet. The first one in leads the **${usd(M.PRIZE)}** race.`,
       ...(setters(d).length ? ['', '🎯 **Today’s KPIs**', ...setters(d).map((p) => { const k = progress(d, p), n = k.filter((x) => x.hit).length; return `${k.length && n === k.length ? '✅' : '▫️'} ${P.name(p.name)} · ${n} of ${k.length} · ${k.map((x) => x.text).join(', ')}`; })] : []),
-      ...(closers.length ? ['', '🤝 **Closers this month**', ...closers.map((x) => `${P.name(x.p)} · ${usd(x.s.cash)} · ${units(x.s)}`)] : [])].join('\n'));
+      ...(closers.length ? ['', '🤝 **Closers this month**', ...closers.map((x) => `${P.name(x.p)} · ${usd(x.cash ?? x.s.cash)} · ${units(x.s)}`)] : [])].join('\n'));
   }
   return { state: now, text: parts.join('\n\n'), users: [...P.users] };
 }
@@ -126,7 +128,7 @@ function eod(d, was, ask) {
   const open = d.calls.filter((c) => c.date === d.today && !c.outcome), later = open.filter((c) => c.time && +c.time.slice(0, 2) >= d.hour), unlogged = open.filter((c) => !later.includes(c));
   const loose = d.calls.filter((c) => c.date === C.addDays(d.today, 1) && !OFF.includes(c.outcome) && !handed(c)), off = t.cancelled + t.rescheduled;
   const reps = setters(d).map((p) => { const k = progress(d, p); return { p, k, x: st('setter', p.name), hit: k.filter((y) => y.hit).length }; });
-  const closers = d.team.filter((p) => p.role === 'closer').map((p) => ({ p, x: st('closer', p.name) }));
+  const closers = sole(d.team.filter((p) => p.role === 'closer').map((p) => ({ p, x: st('closer', p.name) })), t.cash);
   const pace = d.monthGoal > 0 ? M.pace(mtd.cash, d.monthGoal, d.today, C.daysInMonth(d.today)) : null, aov = mtd.deals ? mtd.worth / mtd.deals : 0;
   const some = (list) => list.slice(0, 8).map((c) => P.name(c.prospect)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
 
@@ -154,7 +156,7 @@ function eod(d, was, ask) {
     ...(reps.length ? ['', '🎯 **Setters today**', ...reps.flatMap(({ p, k, x, hit }) => [
       `${!k.length ? '▫️' : hit === k.length ? '✅' : '❌'} ${P.name(p.name)}${k.length ? ` · ${hit === k.length ? `hit all ${k.length} KPIs` : `hit ${hit} of ${k.length} KPIs`}` : ''}`,
       [...k.map((y) => y.text), `${x.shown} showed`, `${pct(x.shown, x.shown + x.noShow)} show rate`, `${s(x.closes, 'unit')} closed`].join(' · ')])] : []),
-    ...(closers.length ? ['', '💼 **Closers today**', ...closers.map(({ p, x }) => `${P.name(p.name)} · ${s(x.scheduled, 'call')} · ${x.shown} showed · ${x.closes} closed · ${pct(x.closes, x.shown)} close rate · ${usd(x.cash)}`)] : []),
+    ...(closers.length ? ['', '💼 **Closers today**', ...closers.map(({ p, x, cash }) => `${P.name(p.name)} · ${s(x.scheduled, 'call')} · ${x.shown} showed · ${x.closes} closed · ${pct(x.closes, x.shown)} close rate · ${usd(cash ?? x.cash)}`)] : []),
     ...(pace ? ['', `🗓️ **${day(d.today, { month: 'long' })} target: ${usd(pace.cash)} of ${usd(pace.goal)}** (${Math.floor(pace.share)}%)`,
       !pace.rest ? '🎉 Target hit.' : pace.on ? `✅ On track${pace.short <= -1 ? `, ${usd(-pace.short)} ahead` : ''}.` : `⚠️ Off track, ${usd(pace.short)} behind where today should be.`,
       `Run rate: ${usd(pace.run)} a day, on pace for ${usd(pace.projected)}.`,
