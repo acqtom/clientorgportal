@@ -176,9 +176,16 @@ const close = {
   },
 };
 
+// Fathom limits how many requests a key can make each minute, so they go out one at a time with a pause between.
+let fathomNext = 0;
+async function fathomTurn() {
+  const gap = Number(process.env.FATHOM_GAP ?? 1100), at = Math.max(Date.now(), fathomNext); fathomNext = at + gap;
+  if (at > Date.now()) await new Promise((done) => setTimeout(done, at - Date.now()));
+}
 const fathom = {
+  reach: 4, // days: how far back the first update goes
   name: 'Fathom', access: 'Make a new API key in Fathom’s settings.',
-  call: (key, path) => get(fathom, `${base('FATHOM', 'https://api.fathom.ai')}/external/v1${path}`, { 'X-Api-Key': key }),
+  call: async (key, path) => { await fathomTurn(); return get(fathom, `${base('FATHOM', 'https://api.fathom.ai')}/external/v1${path}`, { 'X-Api-Key': key }); },
   async check(key) { const r = await fathom.call(key, '/meetings'), by = list(fathom, r.items)[0]?.recorded_by; return { label: by ? `last recording by ${str(by.name)}` : 'no recordings yet' }; },
   first: (r) => ({ step: 'list', from: new Date(dayStart(r.from)).toISOString(), cursor: '' }),
   async page(c, at) {

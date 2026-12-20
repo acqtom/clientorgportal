@@ -68,7 +68,7 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
 - Services are read while someone has the portal open, every ten minutes, not in the background. So are handoffs: they are posted at the next check.
-- The first connection goes back two weeks (payments go back to the start).
+- The first connection goes back two weeks (Fathom four days, payments to the start).
 - Transcripts are sent to Claude to be read and are not stored in the portal. Claude's one or two sentence summary is.
 - Only US dollar payments are counted. Others are listed on Integrations. Lost disputes are not subtracted.
 - Trakyo isn't connected: no public API was found for it.

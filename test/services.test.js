@@ -51,7 +51,8 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     if (p.startsWith('/fathom')) {
       if (h['x-api-key'] !== 'fathom-good') return send({}, 401);
       if (p.endsWith('/transcript')) return send({ transcript: [{ speaker: { display_name: 'Ana' }, text: talkText, timestamp: '00:00:01' }] });
-      return send({ items: S.recordings, next_cursor: null });
+      if (S.fathomBusy) return send({}, 429); if (q.get('created_after')) S.fathomFrom = q.get('created_after');
+      return send({ items: S.recordings.filter((x) => !q.get('created_after') || x.created_at >= q.get('created_after')), next_cursor: null });
     }
     if (p.startsWith('/meta')) {
       if (h.authorization !== 'Bearer meta-good-token') return send({ error: { code: 190 } }, 400); assert.ok(!req.url.includes('meta-good'));
@@ -79,7 +80,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
   await new Promise((r) => fake.listen(0, '127.0.0.1', r));
   const at = `http://127.0.0.1:${fake.address().port}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-'));
   const urls = Object.fromEntries(['CALENDLY', 'GHL', 'CLOSE', 'FATHOM', 'META', 'TYPEFORM', 'VTURB', 'SLACK', 'DISCORD', 'CLAUDE'].map((n) => [n + '_URL', `${at}/${n.toLowerCase()}`]));
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, DATA_DIR: dir, PORT: '0', CONNECTIONS_KEY: 'k'.repeat(40), OWNER_NAME: 'Boss', OWNER_EMAIL: 'boss@x.co', OWNER_PASSWORD: 'boss-password', ...urls, ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}) } });
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { PATH: process.env.PATH, DATA_DIR: dir, PORT: '0', CONNECTIONS_KEY: 'k'.repeat(40), FATHOM_GAP: '0', OWNER_NAME: 'Boss', OWNER_EMAIL: 'boss@x.co', OWNER_PASSWORD: 'boss-password', ...urls, ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}) } });
   t.after(() => { child.kill(); fake.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const base = await new Promise((ok, no) => { let out = ''; child.stdout.on('data', (d) => { out += d; const m = out.match(/http:\/\/localhost:\d+/); if (m) ok(m[0]); }); child.stderr.on('data', (d) => { out += d; if (process.env.SHOW) process.stderr.write(d); }); child.on('exit', () => no(Error(out))); });
   const post = async (name, body, cookie = boss) => { const r = await fetch(`${base}/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json(), cookie: (r.headers.get('set-cookie') || '').split(';')[0] }; };
@@ -164,6 +165,10 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     await run('fathom'); assert.equal(S.asked.length, had + 1);
     // a client with no calendar: the recording itself becomes the call, if it was a sales call
     await save(['clients', 'solo', { id: 'solo', name: 'Solo', team: [{ name: 'Ben', role: 'closer' }] }]); await good('fathom', 'fathom-good', {}, 'solo'); await run('fathom', 'solo'); all = (await calls()).filter((c) => c.offer === 'solo'); assert.equal(all.length, 3); assert.deepEqual([all[0].closer, all[0].date, all[0].outcome], ['Ben', yesterday, 'Closed']); assert.ok(all.every((c) => !/javascript/.test(c.recording)));
+    // the first update goes back four days, and being told to slow down clears by itself
+    await save(['clients', 'few', { id: 'few', name: 'Few', team: [{ name: 'Ben', role: 'closer' }] }]); S.recordings.push(rec(14, 'old@x.co', { created_at: iso(noon - 6 * DAY), scheduled_start_time: iso(noon - 6 * DAY) }));
+    await good('fathom', 'fathom-good', {}, 'few'); S.fathomBusy = true; await post('sync', { offer: 'few', service: 'fathom', now: true }); const few = async () => (await data()).links.find((l) => l.offer === 'few'); assert.match((await few()).error, /slow down/);
+    S.fathomBusy = false; await run('fathom', 'few'); assert.equal((await few()).error, ''); assert.equal((await calls()).filter((c) => c.offer === 'few').length, 3); const back = (Date.now() - Date.parse(S.fathomFrom)) / DAY; assert.ok(back > 2.9 && back < 4.1, String(back)); S.recordings.pop();
     S.verdict = { ...S.verdict, sales_call: false }; await save(['clients', 'duo', { id: 'duo', name: 'Duo', team: [] }]); await good('fathom', 'fathom-good', {}, 'duo'); await run('fathom', 'duo'); assert.equal((await calls()).filter((c) => c.offer === 'duo').length, 0);
   });
 
