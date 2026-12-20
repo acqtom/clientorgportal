@@ -43,6 +43,7 @@
   };
   ICON.cup = '<path d="M5 2h6v4a3 3 0 0 1-6 0zM5 3H2.500c0 2.500 1 3.500 2.700 3.500M11 3h2.500c0 2.500-1 3.500-2.700 3.500M8 9v3M5.500 13.500h5"/>';
   ICON.chat = '<path d="M3.500 2.500h9a1.500 1.500 0 0 1 1.500 1.500v5.500a1.500 1.500 0 0 1-1.500 1.500H8l-3.500 3v-3h-1A1.500 1.500 0 0 1 2 9.500V4a1.500 1.500 0 0 1 1.500-1.500zM5 5.500h6M5 8h4"/>';
+  ICON.dna = '<path d="M4.5 1.5c0 4.5 7 4.5 7 6.5s-7 2-7 6.5M11.5 1.5c0 4.5-7 4.5-7 6.5s7 2 7 6.5M5.5 4h5M5.5 12h5"/>';
   ICON.side = '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>';
   const icon = (n) => `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${ICON[n]}</svg>`;
   const badge = (o) => (o.logo ? `<img class="badge" src="${esc(o.logo)}" alt="">` : `<span class="badge">${esc(o.name[0].toUpperCase())}</span>`);
@@ -149,7 +150,7 @@
     ['Admin', [['people', 'People', 'people']]],
   ];
   const CLIENT_NAV = [
-    ['', [['today', 'Today', 'check'], ['dashboard', 'Dashboard', 'chart'], ['calls', 'Logged calls', 'list'], ['scorecards', 'Scorecards', 'star'], ['huddles', 'Daily Huddles', 'chat'], ['funnel', 'Funnel metrics', 'filter']]],
+    ['', [['today', 'Today', 'check'], ['dashboard', 'Dashboard', 'chart'], ['calls', 'Logged calls', 'list'], ['scorecards', 'Scorecards', 'star'], ['huddles', 'Daily Huddles', 'chat'], ['funnel', 'Funnel metrics', 'filter'], ['dna', 'Lead DNA', 'dna']]],
     ['Resources', [['payments', 'Payment links', 'dollar'], ['assets', 'Client assets', 'folder'], ['hub', 'Rep Hub', 'link'], ['handoffs', 'Handoffs', 'send'], ['tracker', 'Client Tracker', 'people']]],
     ['Admin', [['team', 'Team', 'sun'], ['integrations', 'Integrations', 'plug']]],
   ];

@@ -9,6 +9,9 @@ const reader = require('./reader.js'), db = require('./db.js');
 const base = (name, url) => process.env[name + '_URL'] || url;
 const ms = (v, zone) => { const t = typeof v === 'number' || /^\d{12,}$/.test(v) ? Number(v) : /(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? Date.parse(v) : v ? wall(String(v).replace(' ', 'T').slice(0, 19), zone) : NaN; return Number.isFinite(t) ? t : null; };
 const FUNNEL = 'VSL'; // each client has one funnel, saved under this name
+// Form answers worth keeping: what people picked, numbers and what they wrote about themselves. Never who they are.
+const PRIVATE = /\b(name|e-?mail|phone|mobile|cell|whats ?app|number to|instagram|insta|ig handle|handle|tiktok|facebook|linkedin|website|address|zip|postcode|post code|social)\b/i;
+const plain = (t) => str(t).replace(/\{\{[^}]*\}\}/g, '…').replace(/[*_\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 // The optional “only these calendars” box: a few words separated by commas.
 const wanted = (extra, name) => { const words = low(extra.only).split(',').map((x) => x.trim()).filter(Boolean); return !words.length || words.some((w) => low(name).includes(w)); };
 // The events ticked on Integrations, or every event when none are picked. Connections made before there was a list may still have words.
@@ -252,8 +255,20 @@ const typeform = {
     return { label: forms.map((f) => str(f.title)).join(', ').slice(0, 200), forms: forms.map((f) => ({ id: f.id, title: str(f.title) })) };
   },
   first: (r) => ({ step: 'all', from: r.from }),
+  // Each response's answers as [question, kind, value]: kind is choice, number or text.
+  async questions(c, form) {
+    const KIND = { multiple_choice: 'choice', dropdown: 'choice', yes_no: 'choice', picture_choice: 'choice', ranking: 'choice', opinion_scale: 'number', rating: 'number', number: 'number', nps: 'number', short_text: 'text', long_text: 'text' };
+    const flat = (fields) => (fields || []).flatMap((f) => (f.properties?.fields ? flat(f.properties.fields) : [f]));
+    const def = await typeform.call(c.key, `/forms/${form.id}`, {}).catch((e) => { if (e instanceof Stop) return {}; throw e; });
+    return new Map(flat(def.fields).filter((f) => KIND[f.type] && !PRIVATE.test(f.title || '')).map((f, i) => [f.id, { q: plain(f.title), kind: KIND[f.type], i }]));
+  },
+  answers(qs, x) {
+    const v = (a) => (a.choice ? a.choice.label || a.choice.other : a.choices ? [...(a.choices.labels || []), ...(a.choices.other ? [a.choices.other] : [])] : a.type === 'boolean' ? (a.boolean ? 'Yes' : 'No') : a.number ?? a.text);
+    return (x.answers || []).map((a) => [qs.get(a.field?.id), v(a)]).filter(([q, val]) => q && val != null && val !== '').sort((a, b) => a[0].i - b[0].i)
+      .map(([q, val]) => [q.q, q.kind, Array.isArray(val) ? val.map((y) => str(y).slice(0, 120)).slice(0, 20) : q.kind === 'number' ? Number(val) : str(val).slice(0, q.kind === 'text' ? 600 : 120)]);
+  },
   async page(c, at) {
-    const out = new Map(), add = (form, at1, m) => { const t = ms(at1), day = t && dayOf(t); if (!day || day < at.from) return; const k = `${FUNNEL}|${day}|${m}`; out.set(k, (out.get(k) || 0) + 1); }, since = new Date(dayStart(at.from)).toISOString().slice(0, 19);
+    const answers = [], out = new Map(), add = (form, at1, m) => { const t = ms(at1), day = t && dayOf(t); if (!day || day < at.from) return; const k = `${FUNNEL}|${day}|${m}`; out.set(k, (out.get(k) || 0) + 1); }, since = new Date(dayStart(at.from)).toISOString().slice(0, 19);
     const read = async (form, type) => {
       const all = new Map();
       for (let before = '', n = 0; n < 10; n++) {
@@ -264,10 +279,10 @@ const typeform = {
       return [...all.values()];
     };
     for (const form of c.extra.forms) {
-      const done = await read(form, 'completed'); for (const x of done) { add(form, x.submitted_at, 'submitted'); add(form, x.landed_at, 'started'); }
+      const done = await read(form, 'completed'), qs = await typeform.questions(c, form); for (const x of done) { add(form, x.submitted_at, 'submitted'); add(form, x.landed_at, 'started'); const a = typeform.answers(qs, x), t = ms(x.submitted_at); if (a.length && t) answers.push([`tf:${x.token}`, t, a]); }
       const seen = new Set(done.map((x) => x.token)); for (const x of await read(form, 'started')) if (!seen.has(x.token)) add(form, x.landed_at, 'started');
     }
-    return { funnel: [...out], next: null };
+    return { funnel: [...out], answers, next: null };
   },
 };
 
@@ -343,4 +358,4 @@ const CHANNELS = { ops: ['#sales-ops', 'Sales updates'], board: ['#leaderboard-u
 const channels = Object.fromEntries(Object.entries({ discord, slack }).flatMap(([app, s]) => Object.entries(CHANNELS).map(([k, [name, about]]) => [app + k, { ...s, name: `${s.name} ${name}`, about }])));
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { PRIVATE, calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };

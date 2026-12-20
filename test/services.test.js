@@ -11,7 +11,7 @@ test('clock times in the reporting timezone, across daylight saving', () => {
 test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
   const now = Date.now(), DAY = 864e5, today = dayOf(now), soon = wall(`${addDays(today, 2)}T15:00:00`), iso = (n) => new Date(n).toISOString(), IB = 'investors-blueprint';
   const noon = wall(`${addDays(today, -1)}T12:00:00`), yesterday = dayOf(noon), talkText = 'I make about nine thousand a month and I want to quit my job by summer. '.repeat(5);
-  const S = { seen: [], posts: [], asked: [], events: [], invitees: {}, recordings: [], ghlEvents: [], verdict: { sales_call: true, outcome: 'Closed', offer_made: true, deal_value: 5000, plan: 'deposit', summary: 'Bought after a price objection.' }, claudeDown: false, postFails: false, transcriptReady: true, spend: 100 };
+  const S = { seen: [], posts: [], asked: [], events: [], invitees: {}, recordings: [], ghlEvents: [], verdict: { sales_call: true, outcome: 'Closed', offer_made: true, deal_value: 5000, plan: 'deposit', summary: 'Bought after a price objection.', lead: { who: 'Runs a small agency', problems: ['No steady leads', '', 'x'.repeat(200)], desires: ['Steady $20k months'], objections: ['Price'], qualification: 8, why: 'Has the budget' } }, claudeDown: false, postFails: false, transcriptReady: true, spend: 100 };
   const event = (id, at, o) => S.events.push({ uri: `https://api.calendly.com/scheduled_events/${id}`, name: 'Strategy call', status: 'active', start_time: iso(at), created_at: iso(noon), updated_at: 'u1', event_memberships: [{ user_name: 'Ben Carter', user_email: 'ben@x.co' }], ...o });
   const invitee = (id, email, o) => { S.invitees[id] = { uri: `https://api.calendly.com/scheduled_events/${id}/invitees/i-${id}`, email, name: email.split('@')[0] + ' Smith', status: 'active', questions_and_answers: [{ question: 'Phone number', answer: '+1 305 555 0100' }], rescheduled: false, old_invitee: null, new_invitee: null, no_show: null, ...o }; };
   const fake = http.createServer(async (req, res) => {
@@ -65,7 +65,9 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     }
     if (p.startsWith('/typeform')) {
       if (h.authorization !== 'Bearer tfp_goodtoken') return send({}, 401); if (p.endsWith('/forms')) return send({ items: [{ id: 'abc123XY', title: 'Application' }, { id: 'zzz999ZZ', title: 'Feedback' }] });
-      const r = (token, done) => ({ token, landed_at: iso(noon), submitted_at: done ? iso(noon + 6e4) : '0001-01-01T00:00:00Z' }); return send({ total_items: 2, items: q.get('response_type') === 'started' ? [r('t3'), r('t4')] : [r('t1', 1), r('t2', 1)] });
+      if (/\/forms\/\w+$/.test(p)) return send({ fields: [{ id: 'f1', title: 'What is your *name*?', type: 'short_text' }, { id: 'f2', title: 'Monthly income', type: 'multiple_choice' }, { id: 'g', title: 'About you', type: 'group', properties: { fields: [{ id: 'f3', title: 'Biggest challenge, {{field:f1}}?', type: 'long_text' }, { id: 'f4', title: 'Best email', type: 'email' }] } }, { id: 'f5', title: 'How ready are you?', type: 'opinion_scale' }] });
+      const said = { t1: [{ field: { id: 'f1' }, type: 'text', text: 'Jordan' }, { field: { id: 'f2' }, type: 'choice', choice: { label: '$5k-$10k' } }, { field: { id: 'f3' }, type: 'text', text: 'No steady leads' }, { field: { id: 'f4' }, type: 'email', email: 'j@x.co' }, { field: { id: 'f5' }, type: 'number', number: 8 }], t2: [{ field: { id: 'f2' }, type: 'choice', choice: { label: '$5k-$10k' } }, { field: { id: 'f5' }, type: 'number', number: 6 }] };
+      const r = (token, done) => ({ token, landed_at: iso(noon), submitted_at: done ? iso(noon + 6e4) : '0001-01-01T00:00:00Z', answers: said[token] }); return send({ total_items: 2, items: q.get('response_type') === 'started' ? [r('t3'), r('t4')] : [r('t1', 1), r('t2', 1)] });
     }
     if (p.startsWith('/vturb')) {
       assert.equal(h['user-agent'], 'client-portal/1.0'); if (h['x-api-token'] === 'vturb-noplan') return send({ error: 'no', code: 516 }, 401); if (h['x-api-token'] !== 'vturb-good' || h['x-api-version'] !== 'v1') return send({ error: 'invalid credentials' }, 401); if (p.endsWith('/players/list')) return send([{ id: 'p1', name: 'Main VSL' }, { id: 'p2', name: 'Thanks video' }]);
@@ -75,7 +77,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     if (p.startsWith('/claude')) {
       if (h.authorization !== 'Bearer sk-ant-good-key' && h['x-api-key'] !== 'sk-ant-good-key') return send({ type: 'error', error: { type: 'authentication_error', message: 'bad' } }, 401); if (req.method === 'GET') return send({ id: 'claude-opus-5-5', type: 'model' });
       if (S.claudeDown) return send({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }, 400);
-      S.asked.push(body); const out = body.output_config.format.schema.properties.answers ? { answers: [{ question: 3, answer: 'About $9,000' }, { question: 2, answer: '' }, { question: 99, answer: 'x' }] } : S.verdict;
+      S.asked.push(body); const props = body.output_config.format.schema.properties, out = props.answers ? { answers: [{ question: 3, answer: 'About $9,000' }, { question: 2, answer: '' }, { question: 99, answer: 'x' }] } : props.average ? (S.profiled = body, { average: 'Agency owners stuck at $10k months.', problems: [{ theme: 'No steady leads', share: 140 }], desires: [], objections: [{ theme: 'Price', share: 30 }], quality: 'Mostly a good fit.', gap: '', fix: 'Ask about budget on the form.' }) : S.verdict;
       return send({ id: 'msg', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(out) }], usage: {} });
     }
     send({ path: p }, 404);
@@ -178,8 +180,9 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     for (const [id, email, o] of [['f1', 'p1@x.co'], ['f2', 'p2@x.co', { outcome: 'No Close' }]]) await save(['calls', id, { id, offer: IB, prospect: email, email, phone: '', date: yesterday, time: '12:00', type: 'first', closer: 'Ben', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: yesterday, ...o }]);
     S.recordings = [rec(11, 'p1@x.co'), rec(12, 'p2@x.co'), rec(13, 'onboarding@x.co', { share_url: 'javascript:alert(1)' })]; const had = S.asked.length, n = (await calls()).length;
     assert.match((await connect('fathom', 'fathom-bad')).body.error, /didn’t accept/); await good('fathom', 'fathom-good'); await run('fathom'); let all = await calls(); const one = all.find((c) => c.id === 'f1');
-    assert.deepEqual([one.outcome, one.pitched, one.plan, one.revenue, one.auto, one.recording], ['Closed', true, 'deposit', 5000, 'Fathom', 'https://fathom.video/share/11']); assert.equal(all.find((c) => c.id === 'f2').outcome, 'No Close', 'a person’s outcome stays'); assert.equal(all.length, n); assert.equal(S.asked.length, had + 1, 'only the call that needed it is read');
-    await run('fathom'); assert.equal(S.asked.length, had + 1);
+    assert.deepEqual([one.outcome, one.pitched, one.plan, one.revenue, one.auto, one.recording], ['Closed', true, 'deposit', 5000, 'Fathom', 'https://fathom.video/share/11']); assert.equal(all.find((c) => c.id === 'f2').outcome, 'No Close', 'a person’s outcome stays'); assert.equal(all.length, n); assert.equal(S.asked.length, had + 2, 'the call that needed it, and the logged one once for who the prospect is');
+    assert.deepEqual(one.lead, { who: 'Runs a small agency', problems: ['No steady leads', 'x'.repeat(60)], desires: ['Steady $20k months'], objections: ['Price'], score: 8, why: 'Has the budget' }); assert.equal(all.find((c) => c.id === 'f2').lead.score, 8, 'read for Lead DNA, outcome kept');
+    await run('fathom'); assert.equal(S.asked.length, had + 2);
     // a client with no calendar: the recording itself becomes the call, if it was a sales call
     await save(['clients', 'solo', { id: 'solo', name: 'Solo', team: [{ name: 'Ben', role: 'closer' }] }]); await good('fathom', 'fathom-good', {}, 'solo'); await run('fathom', 'solo'); all = (await calls()).filter((c) => c.offer === 'solo'); assert.equal(all.length, 3); assert.deepEqual([all[0].closer, all[0].date, all[0].outcome], ['Ben', yesterday, 'Closed']); assert.ok(all.every((c) => !/javascript/.test(c.recording)));
     // the first update goes back four days, and being told to slow down clears by itself
@@ -231,6 +234,13 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     assert.deepEqual([await tf('visits'), await tf('started'), await tf('submitted'), await tf('step:01:Name'), await tf('step:02:Monthly income'), await tf('step:03:Bad name')], [2, 1, 1, 1, 1, 1]);
     assert.equal(Object.keys(await map('funnel')).filter((k) => k.includes('cdcd')).length, 0, 'an unknown site code adds nothing');
     assert.equal((await fetch(`${base}/track.js`)).status, 200);
+    // Lead DNA: answers from Typeform and the custom form, without who people are, then Claude's read
+    assert.equal((await hit({ site, e: 'submit', a: [['Monthly income', '$10k+'], ['Your email', 'x@y.z'], ['Goals', ['More leads', 'Hire']], ['', 'x']] })).status, 204);
+    const dna = (await post('dna', { offer: IB, days: 30 })).body; assert.equal(dna.responses, 3);
+    assert.deepEqual(dna.questions, [{ q: 'Monthly income', kind: 'choice', n: 3, top: [['$5k-$10k', 2], ['$10k+', 1]] }, { q: 'Goals', kind: 'choice', n: 1, top: [['More leads', 1], ['Hire', 1]] }, { q: 'Biggest challenge, …?', kind: 'text', n: 1, texts: ['No steady leads'] }, { q: 'How ready are you?', kind: 'number', n: 2, avg: 7 }]);
+    assert.doesNotMatch(JSON.stringify(dna), /Jordan|j@x\.co|x@y\.z/);
+    assert.equal((await post('dnaread', { offer: IB })).status, 200); const read = (await map('settings'))[`${IB}|dna`];
+    assert.deepEqual([read.forms, read.problems, read.fix], [3, [{ theme: 'No steady leads', share: 100 }], 'Ask about budget on the form.']); assert.match(S.profiled.messages[0].content, /Monthly income: \$5k-\$10k \(2\)/);
   });
 
   await t.test('a Discord channel for each kind of update', async () => {

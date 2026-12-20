@@ -136,6 +136,7 @@ const signedIn = {
     return out;
   },
   sync(b, req, res, u) { return connections.sync(u, b); },
+  dna(b, req, res, u) { return connections.dna(u, b); },
   handoff(b, req, res, u) { return connections.handoff(u, b); },
   async password(b, req, res, u) {
     await countTry('pw|' + u.id);
@@ -149,7 +150,7 @@ const signedIn = {
 const clientIds = async (v) => { need(Array.isArray(v) && v.every((x) => typeof x === 'string'), 'Bad request.'); return JSON.stringify((await all("SELECT id FROM items WHERE kind='clients' AND id=ANY($1::text[])", v)).map((x) => x.id)); };
 const member = async (id) => { const u = await one('SELECT * FROM users WHERE id=$1', text(id, 100)); need(u, 'That person was already removed.', 404); need(u.role !== 'owner', 'The king admin can’t be changed here.'); return u; };
 const ownerOnly = {
-  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b),
+  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b), dnaread: (b) => connections.profile(String(b.offer || '')),
   async setup() { return connections.isSetUp() ? { ready: true } : { ready: false, value: crypto.randomBytes(32).toString('base64url') }; },
   async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined, EXISTS(SELECT 1 FROM invites WHERE user_id=users.id AND expires>$1) AS open FROM users ORDER BY role='owner' DESC, name", Date.now())).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
   async invite(b, req) {
@@ -180,7 +181,7 @@ const prepare = () => (setup ??= (async () => {
 })().catch((e) => { setup = null; throw e; }));
 
 const PUBLIC = { '/track.js': 'track.js', '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png' };
-const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles'].map((n) => [`/${n}.js`, `${n}.js`])) };
+const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles', 'dna'].map((n) => [`/${n}.js`, `${n}.js`])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const read = (req, max) => new Promise((done, fail) => {
   const parts = []; let size = 0;
@@ -208,7 +209,7 @@ async function handler(req, res) {
         res.setHeader('Access-Control-Allow-Origin', '*');
         if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
         need(req.method === 'POST', 'Bad request.', 405);
-        let body; try { body = JSON.parse(await read(req, 2000)); } catch (e) { if (e instanceof Stop) throw e; }
+        let body; try { body = JSON.parse(await read(req, 6000)); } catch (e) { if (e instanceof Stop) throw e; }
         need(body && typeof body === 'object', 'Bad request.');
         await connections.collect(body, address(req)); res.writeHead(204); return res.end();
       }

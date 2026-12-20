@@ -4,7 +4,7 @@ const { one, all, run, transaction } = require('./db.js');
 const { Stop, need } = require('./stop.js');
 const { dayOf, clockOf, dayStart, pool, str } = require('./common.js');
 const { addDays } = require('./web/calc.js');
-const payments = require('./payments.js'), { CALENDARS, SITE, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
+const payments = require('./payments.js'), { CALENDARS, SITE, PRIVATE, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
 
 // ---------- keys ----------
 // CONNECTIONS_KEY lives in Vercel, not in the database, so a copy of the database alone can't open the keys.
@@ -43,6 +43,8 @@ async function savePayments(q, c, rows) {
   if (del.length) await q.run("DELETE FROM items WHERE kind='payments' AND id=ANY($1::text[])", del);
   return set.length + del.length > 0;
 }
+// Form answers for Lead DNA: [id, when, [[question, kind, value], ...]]. One response is saved once.
+const saveAnswers = (q, offer, rows) => q.run('INSERT INTO answers(offer, id, at, value) SELECT $1, id, at, value FROM unnest($2::text[], $3::bigint[], $4::text[]) AS t(id, at, value) ON CONFLICT DO NOTHING', offer, rows.map((x) => x[0]), rows.map((x) => x[1]), rows.map((x) => JSON.stringify(x[2])));
 async function saveFound(q, c, found, calendar) {
   const b = await records.open(q, c.offer, c.service); let changed = false;
   if (found.meetings) records.meetings(b, found.meetings);
@@ -52,6 +54,7 @@ async function saveFound(q, c, found, calendar) {
   if (found.claims) records.dialled(b, found.claims, Date.now());
   if (found.match) { records.matchRecordings(b, calendar); if (calendar) records.noShows(b, found.match); }
   if (found.read) records.logCall(b, ...found.read);
+  if (found.answers?.length) await saveAnswers(q, c.offer, found.answers);
   changed = await b.save();
   return await records.numbers(q, c.offer, c.service, nums) || changed;
 }
@@ -61,12 +64,13 @@ const claudeKey = async () => { const c = await one("SELECT * FROM connections W
 const claudeWorks = () => run("UPDATE connections SET error='' WHERE offer=$1 AND service='claude' AND error<>''", SHARED);
 const direct = { one, all, run }, ENOUGH = 200; // characters: shorter transcripts have nothing to read
 const spoken = (t) => t.split('\n').reduce((n, l) => n + l.slice(l.indexOf(': ') + 1).split(/\s+/).filter(Boolean).length, 0), BARELY = 40; // words: with fewer than this, nobody came
-const EMPTY = { sales_call: true, outcome: 'No-Show', offer_made: false, deal_value: 0, plan: 'none', summary: 'Barely anything was said on the recording.' };
+const EMPTY = { sales_call: true, outcome: 'No-Show', offer_made: false, deal_value: 0, plan: 'none', summary: 'Barely anything was said on the recording.', lead: null };
+const TOOK = (call) => call?.outcome && !['No-Show', 'Cancelled', 'Rescheduled'].includes(call.outcome); // a call that happened
 // The next recording that hasn't been read. One per step, because each takes a few seconds.
 async function readNext(c, s, ctx, at) {
   const key = await claudeKey(); if (!key) return { next: null };
   const b = await records.open(direct, c.offer, c.service), closer = (r) => r.by.name, oldest = s.reach ? dayStart([at.from, addDays(dayOf(Date.now()), 1 - s.reach)].filter(Boolean).sort()[0]) : 0;
-  for (const [ref, r] of [...b.known].filter(([k, v]) => k.startsWith('rec:') && !v.done && (v.call || !ctx.calendar) && v.at >= oldest && k > at.after).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
+  for (const [ref, r] of [...b.known].filter(([k, v]) => k.startsWith('rec:') && (!v.done ? v.call || !ctx.calendar : v.call && !v.lead && TOOK(b.calls.get(v.call)) && !b.calls.get(v.call).lead) && v.at >= oldest && k > at.after).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
     const transcript = await s.transcript(ctx, ref.slice(4)), call = b.calls.get(r.call);
     if (spoken(transcript) < BARELY) { if (r.at > Date.now() - records.SETTLE) continue; return { read: [ref, r.call ? EMPTY : null], next: { ...at, after: ref } }; } // Fathom may still be writing it
     const said = await reader.outcome(key, { title: r.title, closer: call?.closer || closer(r), prospect: call?.prospect || r.guests[0]?.name, transcript }); await claudeWorks();
@@ -254,6 +258,8 @@ async function tick() {
     try { await sync({ owner: true, offers: [] }, { offer: x.offer, service: x.service }); } catch (e) { if (!(e instanceof Stop)) console.error(e); }
   }
   for (const { offer } of await all('SELECT DISTINCT offer FROM connections WHERE service=ANY($1::text[])', Object.keys(bulletin))) await announce(offer, undefined, true); // nothing else may run tonight, so the daily posts don't wait any longer
+  await run('DELETE FROM answers WHERE at<$1', start - 200 * 864e5);
+  if (Date.now() - start < 15e3) await dailyDna().catch((e) => { if (!(e instanceof Stop)) console.error(e); }); // Claude can take half a minute, and Vercel stops at 60 seconds
   return {};
 }
 const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
@@ -320,11 +326,56 @@ async function collect(b, ip) {
     need(Number.isInteger(n) && n >= 1 && n <= 40 && name, 'Bad request.'); k = `step:${String(n).padStart(2, '0')}:${name}`;
   }
   let known = SITES.get(site);
-  if (!known || known.until < now) { known = { on: !!(await one("SELECT 1 AS x FROM connections WHERE service='custom' AND extra LIKE $1", `%"site":"${site}"%`)), until: now + 6e4 }; SITES.set(site, known); }
-  if (!known.on) return;
+  if (!known || known.until < now) { known = { offer: (await one("SELECT offer FROM connections WHERE service='custom' AND extra LIKE $1", `%"site":"${site}"%`))?.offer, until: now + 6e4 }; SITES.set(site, known); }
+  if (!known.offer) return;
   const t = await one(`INSERT INTO tries VALUES($1,1,$2) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN tries.expires<$3 THEN 1 ELSE tries.n+1 END, expires=CASE WHEN tries.expires<$3 THEN excluded.expires ELSE tries.expires END RETURNING n`, 'collect|' + crypto.createHash('sha256').update(String(ip)).digest('hex'), now + 6e4, now);
   if (t.n > 120) return; // one address, a minute
   if (b.e === 'step' && !(await one('SELECT 1 AS x FROM hits WHERE site=$1 AND day=$2 AND k=$3', site, day, k)) && (await one("SELECT count(*)::int AS n FROM hits WHERE site=$1 AND day=$2 AND k LIKE 'step:%'", site, day)).n >= 60) return; // a form has only so many questions
   await run('INSERT INTO hits VALUES($1,$2,$3,1) ON CONFLICT(site, day, k) DO UPDATE SET n=hits.n+1', site, day, k);
+  // What was picked on the form, for Lead DNA. Only options: the page never sends what people type.
+  const clean = (v, n) => str(v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  const picked = b.e === 'submit' && Array.isArray(b.a) ? b.a.slice(0, 30).map((x) => Array.isArray(x) && [clean(x[0], 80), [].concat(x[1]).slice(0, 10).map((y) => clean(y, 80)).filter(Boolean)]).filter((x) => x && x[0] && x[1].length && !PRIVATE.test(x[0])) : [];
+  if (picked.length) await saveAnswers({ run }, known.offer, [[`cp:${crypto.randomUUID()}`, now, picked.map(([q, v]) => [q, 'choice', v.length === 1 ? v[0] : v])]]);
 }
-module.exports = { collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };
+
+// ---------- Lead DNA ----------
+// Who the marketing brings in: what the forms add up to, and Claude's read of forms and sales calls together.
+const DNA_DAYS = 30;
+const answersSince = async (offer, days) => (await all('SELECT at, value FROM answers WHERE offer=$1 AND at>=$2 ORDER BY at DESC LIMIT 3000', offer, Date.now() - days * 864e5)).map((r) => JSON.parse(r.value));
+// For each question: the top picks, the average, or the latest few written answers. Questions keep the form's order.
+function tally(forms, keep = 4) {
+  const qs = new Map();
+  for (const f of forms) f.forEach(([q, kind, v], i) => {
+    let x = qs.get(q); if (!x) qs.set(q, (x = { q, kind, n: 0, i, counts: new Map(), sum: 0, nums: 0, texts: [] }));
+    x.n++; x.i = Math.min(x.i, i);
+    if (kind === 'number') { if (Number.isFinite(v)) { x.sum += v; x.nums++; } } else if (kind === 'text') { if (x.texts.length < keep && String(v).trim()) x.texts.push(String(v).slice(0, 300)); } else for (const y of [].concat(v)) x.counts.set(y, (x.counts.get(y) || 0) + 1);
+  });
+  return [...qs.values()].sort((a, b) => a.i - b.i).slice(0, 40).map((x) => ({ q: x.q, kind: x.kind, n: x.n, ...(x.kind === 'number' ? { avg: x.nums ? Math.round((x.sum / x.nums) * 10) / 10 : null } : x.kind === 'text' ? { texts: x.texts } : { top: [...x.counts].sort((a, b) => b[1] - a[1]).slice(0, 8) }) }));
+}
+async function dna(u, b) {
+  const offer = String(b.offer || ''), days = [7, 30, 90].includes(b.days) ? b.days : 30; need(u.owner || u.offers.includes(offer), 'Not found.', 404);
+  const forms = await answersSince(offer, days); return { responses: forms.length, questions: tally(forms) };
+}
+async function profile(offer) {
+  const key = await claudeKey(); need(key, 'Connect Claude on the Integrations page first. It reads the answers and calls.');
+  const client = await one("SELECT value FROM items WHERE kind='clients' AND id=$1", String(offer)); need(client, 'Not found.', 404);
+  const since = addDays(dayOf(Date.now()), -DNA_DAYS), forms = await answersSince(offer, DNA_DAYS);
+  const calls = (await all("SELECT value FROM items WHERE kind='calls' AND offer=$1", offer)).map((r) => JSON.parse(r.value)).filter((c) => c.lead && c.date >= since).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 150);
+  need(forms.length || calls.length, 'Nothing to read yet: no form answers or read sales calls in the last 30 days.');
+  const formText = tally(forms, 60).map((x) => (x.kind === 'text' ? `${x.q}\n${x.texts.map((t) => '- ' + t).join('\n')}` : x.kind === 'number' ? `${x.q}: average ${x.avg}` : `${x.q}: ${x.top.map(([l, n]) => `${l} (${n})`).join(', ')}`)).join('\n\n');
+  const callText = calls.map((c) => { const l = c.lead; return `- ${c.outcome || 'Not logged'}, fit ${l.score || '?'}/10. ${l.who} Problems: ${l.problems.join('; ') || '-'}. Wants: ${l.desires.join('; ') || '-'}. Objections: ${l.objections.join('; ') || '-'}.`; }).join('\n');
+  const out = await reader.profile(key, { offer: JSON.parse(client.value).name, forms: { count: forms.length, text: formText.slice(0, 60000) }, calls: { count: calls.length, text: callText.slice(0, 60000) } }); await claudeWorks();
+  need(out, 'Claude couldn’t read this one. Try again in a few minutes.', 502);
+  const line = (v) => str(v).replace(/\s+/g, ' ').trim().slice(0, 400), themes = (l) => (Array.isArray(l) ? l : []).slice(0, 5).map((x) => ({ theme: line(x.theme).slice(0, 80), share: Math.max(0, Math.min(100, Math.round(Number(x.share) || 0))) })).filter((x) => x.theme);
+  const value = { at: Date.now(), days: DNA_DAYS, forms: forms.length, calls: calls.length, average: line(out.average), problems: themes(out.problems), desires: themes(out.desires), objections: themes(out.objections), quality: line(out.quality), gap: line(out.gap), fix: line(out.fix) };
+  await run("INSERT INTO items(kind, id, offer, value) VALUES('settings', $1, $2, $3) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value", `${offer}|dna`, offer, JSON.stringify(value)); await run('UPDATE meta SET v=v+1');
+  return {};
+}
+// Once a day per client, on a tick with time to spare. Clients with nothing to read are skipped.
+async function dailyDna() {
+  if (!await claudeKey()) return;
+  const at = new Map((await all("SELECT offer, value FROM items WHERE kind='settings' AND id LIKE '%|dna'")).map((r) => [r.offer, JSON.parse(r.value).at || 0]));
+  const due = (await all("SELECT id FROM items WHERE kind='clients'")).map((r) => r.id).filter((o) => !(at.get(o) > Date.now() - 20 * 36e5)).sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0));
+  for (const o of due) { try { return await profile(o); } catch (e) { if (!(e instanceof Stop) || e.status !== 400) throw e; } }
+}
+module.exports = { dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };

@@ -240,17 +240,29 @@ function noShows(b, { from, began, seen }) {
   for (const [k, v] of b.known) if (k.startsWith('miss:') && v.at < Date.now() - 4 * WEEKS) b.known.delete(k);
   rebooked(b);
 }
+// Who the prospect is, as Claude heard it on the call, for Lead DNA. Nobody types this, so a new reading replaces it.
+const clip = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+function setLead(b, call, l) {
+  if (!call || !l || typeof l !== 'object') return;
+  const list = (x) => (Array.isArray(x) ? x : []).map((y) => clip(y, 60)).filter(Boolean).slice(0, 3);
+  const lead = { who: clip(l.who, 200), problems: list(l.problems), desires: list(l.desires), objections: list(l.objections), score: Number.isInteger(l.qualification) && l.qualification >= 1 && l.qualification <= 10 ? l.qualification : 0, why: clip(l.why, 160) };
+  if (!lead.who && !lead.problems.length && !lead.desires.length && !lead.score) return;
+  call.lead = lead; b.touch('calls', call.id);
+}
 // Logs what Claude read. A call someone already logged is left alone.
+// A recording read before Lead DNA existed is read once more, only for who the prospect is.
 function logCall(b, ref, r) {
-  const rec = b.known.get(ref); if (!rec || rec.done) return;
-  b.known.set(ref, { ...rec, done: true });
+  const rec = b.known.get(ref); if (!rec || (rec.done && rec.lead)) return;
+  const again = rec.done; b.known.set(ref, { ...rec, done: true, lead: true });
+  if (again) { if (r?.sales_call) setLead(b, b.calls.get(rec.call), r.lead); return; }
   if (!r || !r.sales_call || r.outcome === 'Unclear') return;
   let call = b.calls.get(rec.call);
   if (!call) {
     if (rec.call) return; // deleted by someone
     const g = rec.guests[0], id = newId(b.service, ref), date = dayOf(rec.at), time = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(rec.at);
-    call = fresh(b, id, { prospect: g.name || g.email || 'No name', email: g.email, date, time, bookedOn: date, closer: closerOf(b, rec.by), recording: rec.url }); call.type = typeOf(b, call); b.calls.set(id, call); b.known.set(ref, { ...rec, done: true, call: id });
+    call = fresh(b, id, { prospect: g.name || g.email || 'No name', email: g.email, date, time, bookedOn: date, closer: closerOf(b, rec.by), recording: rec.url }); call.type = typeOf(b, call); b.calls.set(id, call); b.known.set(ref, { ...rec, done: true, lead: true, call: id });
   }
+  setLead(b, call, r.lead);
   if (call.outcome) return;
   const closed = r.outcome === 'Closed';
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
