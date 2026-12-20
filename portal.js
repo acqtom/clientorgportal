@@ -179,7 +179,7 @@ const prepare = () => (setup ??= (async () => {
   });
 })().catch((e) => { setup = null; throw e; }));
 
-const PUBLIC = { '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png' };
+const PUBLIC = { '/track.js': 'track.js', '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png' };
 const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles'].map((n) => [`/${n}.js`, `${n}.js`])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const read = (req, max) => new Promise((done, fail) => {
@@ -203,6 +203,15 @@ async function handler(req, res) {
     if (isApi) {
       const name = url.slice(5);
       if (name === 'tick' && req.method === 'GET') return reply(200, await connections.tick());
+      // A custom funnel page on another website counts here. It is never signed in and can only add to counts.
+      if (name === 'collect') {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
+        need(req.method === 'POST', 'Bad request.', 405);
+        let body; try { body = JSON.parse(await read(req, 2000)); } catch (e) { if (e instanceof Stop) throw e; }
+        need(body && typeof body === 'object', 'Bad request.');
+        await connections.collect(body, address(req)); res.writeHead(204); return res.end();
+      }
       need(req.method === 'POST' && /^application\/json\b/.test(req.headers['content-type'] || ''), 'Bad request.', 405);
       // Another website can't act as someone who is signed in here.
       if (req.headers.origin) need(URL.parse(req.headers.origin)?.host === req.headers.host, 'Bad request.', 403);

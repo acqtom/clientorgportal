@@ -4,7 +4,7 @@
 const { Stop, need } = require('./stop.js');
 const { ZONE, get, list, pool, dayOf, clockOf, wall, dayStart, cents, str, low } = require('./common.js');
 const { addDays } = require('./web/calc.js');
-const reader = require('./reader.js');
+const reader = require('./reader.js'), db = require('./db.js');
 
 const base = (name, url) => process.env[name + '_URL'] || url;
 const ms = (v, zone) => { const t = typeof v === 'number' || /^\d{12,}$/.test(v) ? Number(v) : /(Z|[+-]\d\d:?\d\d)$/.test(v || '') ? Date.parse(v) : v ? wall(String(v).replace(' ', 'T').slice(0, 19), zone) : NaN; return Number.isFinite(t) ? t : null; };
@@ -296,6 +296,16 @@ const vturb = {
   },
 };
 
+// A page or form on the client's own site. web/track.js counts on the page, connections.collect keeps the counts,
+// and this brings them into Funnel metrics like any other service.
+const SITE = /^site_[a-f0-9]{24}$/;
+const custom = {
+  name: 'Custom page or form', keyName: 'site code',
+  check(key, extra) { need(SITE.test(key), 'Bad request.'); return { site: key, ...(extra.page ? { label: str(extra.page).slice(0, 120) } : {}) }; },
+  first: (r) => ({ step: 'all', from: r.from }),
+  async page(c, at) { return { funnel: (await db.all('SELECT day, k, n FROM hits WHERE site=$1 AND day>=$2', c.extra.site, at.from)).map((x) => [`VSL|${x.day}|${x.k}`, Number(x.n)]), next: null }; },
+};
+
 // ---------- places to post ----------
 async function send(s, url, body) {
   let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10000) }); } catch { throw new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); }
@@ -333,4 +343,4 @@ const CHANNELS = { ops: ['#sales-ops', 'Sales updates'], board: ['#leaderboard-u
 const channels = Object.fromEntries(Object.entries({ discord, slack }).flatMap(([app, s]) => Object.entries(CHANNELS).map(([k, [name, about]]) => [app + k, { ...s, name: `${s.name} ${name}`, about }])));
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };

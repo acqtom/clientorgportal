@@ -60,6 +60,7 @@
     typed('vslVisits', 'VSL Page Visits', 'n', 'sum'),
     typed('play', 'VSL Play Rate', '%', 'avg', { band: [25, 50] }),
     typed('engage', 'VSL Engagement Rate', '%', 'avg', { band: [40, 50] }),
+    calc('visitBook', 'Page View to Booking Rate', '%', 'First calls booked ÷ Landing Page Visits', (v, s) => pc(s.firstBooked, v.visits), { den: 'visits' }),
     calc('appBook', 'App to Booking Rate', '%', 'First calls booked ÷ Apps Submitted', (v, s) => pc(s.firstBooked, v.submitted), { band: [40, 50], den: 'submitted' }),
     typed('open', 'Email Open Rate', '%', 'avg', { band: [40, 60] }),
     typed('emailCtr', 'Email CTR', '%', 'avg'),

@@ -221,6 +221,16 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     assert.match((await connect('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/nothere1' })).body.error, /isn’t in/); await good('typeform', 'tfp_goodtoken', { form: 'https://x.typeform.com/to/abc123XY?utm=1' }); await run('typeform'); assert.deepEqual([await f('VSL', 'started'), await f('VSL', 'submitted')], [4, 2]);
     assert.match((await connect('vturb', 'vt_live_' + 'a'.repeat(40), {})).body.error, /separate key for stats/); assert.match((await connect('vturb', 'vturb-noplan', {})).body.error, /plan/); assert.match((await connect('vturb', 'vturb-wrong', {})).body.error, /didn’t accept/);
     assert.match((await connect('vturb', 'vturb-good', {})).body.error, /Main VSL, Thanks video/); await good('vturb', 'vturb-good', { video: 'main', confirm: 'Thanks video' }); await run('vturb'); assert.deepEqual([await f('VSL', 'vslVisits'), await f('VSL', 'play'), await f('VSL', 'engage'), await f('VSL', 'confirm')], [200, 50, 45.5, 80]);
+    // a custom page
+    const site = 'site_' + 'ab'.repeat(12), hit = (b, type = 'text/plain') => fetch(`${base}/api/collect`, { method: 'POST', headers: { 'Content-Type': type, origin: 'https://elsewhere.example' }, body: JSON.stringify(b) });
+    assert.equal((await connect('custom', 'site_short', {})).status, 400); await good('custom', site, { page: 'https://apply.example.com' }); assert.equal((await link('custom')).extra.label, 'https://apply.example.com');
+    for (const b of [{ e: 'view' }, { e: 'view' }, { e: 'start' }, { e: 'step', step: 'Monthly income', n: 2 }, { e: 'step', step: 'Name', n: 1 }, { e: 'submit' }]) { const r = await hit({ site, ...b }); assert.equal(r.status, 204); assert.equal(r.headers.get('access-control-allow-origin'), '*'); }
+    for (const b of [{ site, e: 'buy' }, { site, e: 'step', step: 'x', n: 99 }, { site: 'site_' + 'cd'.repeat(12), e: 'view' }]) assert.notEqual((await hit(b)).status, 500);
+    assert.equal((await hit({ site, e: 'step', step: 'Bad|name', n: 3 })).status, 204);
+    await run('custom'); const tf = async (m) => (await map('funnel'))[`${IB}|VSL|${today}|${m}`];
+    assert.deepEqual([await tf('visits'), await tf('started'), await tf('submitted'), await tf('step:01:Name'), await tf('step:02:Monthly income'), await tf('step:03:Bad name')], [2, 1, 1, 1, 1, 1]);
+    assert.equal(Object.keys(await map('funnel')).filter((k) => k.includes('cdcd')).length, 0, 'an unknown site code adds nothing');
+    assert.equal((await fetch(`${base}/track.js`)).status, 200);
   });
 
   await t.test('a Discord channel for each kind of update', async () => {

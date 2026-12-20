@@ -590,12 +590,13 @@ Read it all before you're considered onboarded.
     discordeod: { name: '#eod-sales-overview', what: 'Posts the day’s results, everyone’s numbers and tomorrow’s focus', live: 'Posting at 7 PM ET', now: 'nothing is posted', key: 'webhook URL', how: 'In #eod-sales-overview, go to Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL. Each channel has its own. Connecting posts one short test message there.', preview: true },
     meta: { name: 'Meta Ads', what: 'Brings in spend, CPM, CTR, clicks, hook rate and page visits', now: 'type them into Funnel metrics', key: 'access token', how: 'In Meta Business Settings, go to Users, System Users. Give one access to the client’s ad account, then generate a token with ads_read that never expires. Every campaign in the account is counted.', fields: [['account', 'Ad account ID', 'The long number in Ads Manager']] },
     typeform: { name: 'Typeform', what: 'Counts applications started and submitted', now: 'type them into Funnel metrics', key: 'personal access token', how: 'In Typeform, go to Settings, Personal tokens, and make one with Forms: Read and Responses: Read.', fields: [['form', 'Application form link', 'Leave empty if it’s the only form']] },
+    custom: { name: 'Custom page or form', what: 'Counts page views, form starts, each question answered and submits on your own site', now: 'type them into Funnel metrics', key: 'site code', fields: [['page', 'Page address', 'https://…', 'Optional. Just so you know which page this is.']] },
     vturb: { name: 'VTurb', what: 'Tracks VSL visits, plays and how far people watch', now: 'type them into Funnel metrics', key: 'Analytics API key', how: 'Go to app.vturb.com/settings/analytics-api, generate a key and copy it. A token that starts with vt_ is for managing videos and won’t work here.', fields: [['video', 'Sales video name', 'As it’s called in VTurb'], ['confirm', 'Confirmation video name', 'Optional']] },
   };
   // Slack has the same channels as Discord.
   const CHANNELS = ['ops', 'board', 'cal', 'wins', 'eod'], inApp = (app) => [app, ...CHANNELS.map((k) => app + k)];
   for (const k of CHANNELS) { const s = LINKS['discord' + k]; LINKS['slack' + k] = { ...s, name: `Slack ${s.name}`, row: s.name, how: slackHow(s.name) }; LINKS['discord' + k] = { ...s, name: `Discord ${s.name}`, row: s.name }; }
-  const GROUPS = [['Sales team', ['calendly', 'ghl', 'close', 'fathom']], ['Front end / funnel', ['meta', 'typeform', 'vturb']], ['Organisation', ['claude']], ['Discord channels', inApp('discord')], ['Slack channels', inApp('slack')]];
+  const GROUPS = [['Sales team', ['calendly', 'ghl', 'close', 'fathom']], ['Front end / funnel', ['meta', 'typeform', 'vturb', 'custom']], ['Organisation', ['claude']], ['Discord channels', inApp('discord')], ['Slack channels', inApp('slack')]];
   const linkOf = (o, k) => A.links().find((x) => x.offer === (LINKS[k].shared ? '*' : o.id) && x.service === k);
   const PUSH = ['claude', ...inApp('discord'), ...inApp('slack')], wordOf = (k) => (k !== 'claude' && PUSH.includes(k) ? 'webhook' : 'key');
   const serviceRow = (o, k) => {
@@ -603,7 +604,7 @@ Read it all before you're considered onboarded.
     const going = pay ? `${num(n)} ${n === 1 ? 'payment' : 'payments'} in. Checked every 10 minutes while the portal is open` : k === 'claude' ? 'Reading calls for every client' : push ? s.live || 'Handoffs are posted here' : k === 'fathom' && !has('claude') ? 'Reading recordings. Connect Claude to log outcomes from them' : ['ghl', 'close'].includes(k) && (has('calendly') || (k === 'close' && has('ghl'))) ? `Leads and dials. Booked calls come from ${has('calendly') ? 'Calendly' : 'GoHighLevel'}` : 'Checked every 10 minutes while the portal is open';
     const says = !l ? s.what || 'Brings in payments and refunds' : l.error ? `<span class="neg">${esc(l.error)}</span>` : l.ready ? going : pay ? `Bringing in past payments: ${num(n)} so far` : k === 'fathom' ? 'Bringing in the last 4 days' : 'Bringing in the last two weeks';
     const attrs = `data-offer="${o.id}" data-k="${k}"`, word = wordOf(k);
-    return `<div class="service pay${s.row ? ' chan' : ''}"><b><i class="dot ${!l ? 'grey' : l.error ? 'red' : l.ready ? 'green' : 'amber'}"></i>${s.row || s.name}</b><span>${says}</span><span class="mute">${l ? `${l.extra?.label ? esc(l.extra.label) + ' · ' : ''}${l.extra?.pick ? `${l.extra.pick.length} ${l.extra.pick.length === 1 ? 'event' : 'events'} · ` : ''}${word === 'key' ? 'Key' : 'Webhook'} ending ${esc(l.hint)}` : `For now: ${s.now || 'add payments by hand'}`}</span><span class="tools">${l ? `<button class="pill line" data-act="payedit" aria-label="Edit ${s.name}" ${attrs}>Edit</button>` : `<button class="pill main" data-act="paykey" ${attrs}>Connect</button>`}</span></div>`;
+    return `<div class="service pay${s.row ? ' chan' : ''}"><b><i class="dot ${!l ? 'grey' : l.error ? 'red' : l.ready ? 'green' : 'amber'}"></i>${s.row || s.name}</b><span>${says}</span><span class="mute">${l ? `${l.extra?.label ? esc(l.extra.label) + ' · ' : ''}${l.extra?.pick ? `${l.extra.pick.length} ${l.extra.pick.length === 1 ? 'event' : 'events'} · ` : ''}${word === 'key' ? 'Key' : 'Webhook'} ending ${esc(l.hint)}` : `For now: ${s.now || 'add payments by hand'}`}</span><span class="tools">${l ? `${k === 'custom' ? `<button class="pill main" data-act="sitecode" ${attrs}>Get the code</button>` : ''}<button class="pill line" data-act="payedit" aria-label="Edit ${s.name}" ${attrs}>Edit</button>` : `<button class="pill main" data-act="paykey" ${attrs}>Connect</button>`}</span></div>`;
   };
   // People who paid but have no call under the same email or phone.
   function matchList(o) {
@@ -645,9 +646,25 @@ Read it all before you're considered onboarded.
       try { await A.api('disconnect', { offer: d.offer, service: d.k }); } catch (e) { return e.message; } sync(true);
     }, '', 'Disconnect');
   };
+  // A custom page has no account to sign in to. The portal makes a site code, and the page sends its counts with it.
+  const siteCode = () => 'site_' + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const customConnect = (d, s, old) => openDialog(`${old.site ? 'New code for' : 'Connect'} ${s.name}`, `<p class="mute wide">For a landing page or application form built on your own site. Connecting makes a short piece of code for this client. Whoever built the page adds it, and the page starts counting.</p><label class="wide">Page address<input name="page" value="${esc(old.page || '')}" placeholder="https://…" maxlength="200" autocomplete="off"></label>${old.site ? '<p class="mute wide">This makes a new code. The page will need the new code, and counts sent with the old one stop.</p>' : ''}`, async (f) => {
+    try { await A.api('connect', { offer: d.offer, service: 'custom', key: siteCode(), extra: { page: f.get('page') } }); } catch (e) { return e.message; }
+    sync(true).then(() => ACT.sitecode(d));
+  }, '', old.site ? 'Make a new code' : 'Connect');
+  ACT.sitecode = (d) => {
+    const l = linkOf(clientOf(d.offer), 'custom'); if (!l) return;
+    const code = `<script src="${location.origin}/track.js" data-site="${l.extra.site}" defer></script>`;
+    openDialog('Add this to your page', `<p class="mute wide">Send this to whoever built the page. It goes just before &lt;/body&gt; on the landing page and on the form page.</p><textarea class="wide code" readonly rows="3" aria-label="Code for the page">${esc(code)}</textarea>
+      <ol class="wide steps"><li><b>Page views, form starts and submits</b> count on their own for a normal HTML form.</li><li><b>Drop-off by question:</b> put <code>data-question="Monthly income"</code> on each question (or its label is used). Questions are counted in the order they appear.</li><li><b>Forms built in React or with several steps</b> may not use a normal submit. Then the page calls <code>paidcoaching.track('step', { step: 'Monthly income', n: 3 })</code> as each question is answered, and <code>paidcoaching.track('submit')</code> when it’s sent.</li></ol>
+      <p class="mute wide">Bookings come from your calendar connection, so page view to booking rate works once Calendly or GoHighLevel is connected. Answers, names and emails are never sent: only which question was reached. Counts arrive every 10 minutes.</p>`, () => {}, '<button type="button" class="pill line" data-act="copycode">Copy code</button>', 'Done');
+    $('dialog [data-act=close]').remove();
+  };
+  ACT.copycode = (d, b) => { const t = $('dialog textarea.code'); navigator.clipboard.writeText(t.value).then(() => { b.textContent = 'Copied'; }, () => { t.select(); }); };
   ACT.paykey = async (d) => {
     let setup; try { setup = await A.api('setup', {}); } catch (e) { return alert(e.message); }
     const s = LINKS[d.k], old = linkOf(clientOf(d.offer), d.k)?.extra || {}, word = s.key || 'API key';
+    if (d.k === 'custom' && setup.ready) return customConnect(d, s, old);
     if (!setup.ready) {
       return openDialog('One setup step first', `<p class="mute wide">Keys are encrypted with a secret that only Vercel holds. Add it once and it covers every client and service.</p>
         <ol class="wide steps"><li>In Vercel, open this project, then Settings, Environment Variables.</li><li>Add the name and value below and save.</li><li>Redeploy, then come back here and connect ${s.name}.</li></ol>
@@ -660,7 +677,7 @@ Read it all before you're considered onboarded.
   };
   clientPages.integrations = (o) => page(`<h1 class="title">Integrations</h1><p class="mute gapt">${ready(o.id).length ? 'Cash, units and AOV come from the payment services connected here. Cash typed in by hand is left out, so nothing counts twice.' : 'No payment service is connected yet, so cash is added by hand.'}</p>
     <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.keys(PAY).map((k) => serviceRow(o, k)).join('')}</section>${matchList(o)}
-    ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
+    ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay chan"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
     <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf, handed, ticked, clock, byTime, goalsFor };

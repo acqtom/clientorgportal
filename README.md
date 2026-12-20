@@ -52,6 +52,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - Team KPIs are set on Scorecards, under Overall team. The confirmed-calls one is what #tomorrow-calendar counts towards.
 - The Dashboard shows this month’s cash against a target the king admin sets: run rate, on track or not, and what is needed a day. The target stays until it is changed.
 - Funnel metrics colours each card against its weekly KPI: green is on KPI, orange is close, red is the priority. The king admin sets them with Set KPIs, one tab at a time. In a week that isn’t over, totals are held to the days finished so far.
+- Custom page or form: for a landing page or form on the client’s own site. Connecting makes a site code and a one-line script (web/track.js). The page sends page views, form starts, each question reached and submits to /api/collect. No answers or personal details are sent. Counts come into Funnel metrics every 10 minutes, with drop-off by question under Application.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
 - People are matched to the Team page by email, then name.
 - Someone who books again under the same email (or the same phone, when one booking has no email) has rescheduled, unless their first call took place: then it is a 2nd call. A no-show who books again the same day counts as rescheduled; on a later day the no-show stands.

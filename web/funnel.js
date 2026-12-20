@@ -157,7 +157,10 @@
     const shown = only ? all.filter((x) => sc(x, v) === only) : groups[stage][1];
     const card = (x) => { const b = bandOf(o.id, x), is = sc(x, v), [word, color] = SCORES[is], pacing = x.adds && done > 0 && done < 1 && (is === 'orange' || is === 'red'); const open = owner || x.manual; return `<section class="card fm k-${is}" ${open ? `data-act="metric" data-offer="${o.id}" data-k="${x.k}"` : ''}><div class="row"><h3>${open ? `<button data-act="metric" data-offer="${o.id}" data-k="${x.k}" data-on="name" title="${x.manual ? 'Add numbers' : 'Set its KPI'}">${x.label}</button>` : x.label}</h3>${b ? `<span class="band"><i class="dot ${color}"></i>${kpiText(x, b)}</span>` : `<span class="unit">${{ n: '#', x: '×' }[x.fmt] || x.fmt}</span>`}</div><div class="big num">${show(v[x.k], x.fmt)}</div><p class="mute">${x.note}</p>${b ? `<p class="kstat">${word}${pacing ? ` · should be ${show(Math.ceil(b[1] * done), x.fmt)} by now` : ''}</p>` : ''}</section>`; };
     const dropoff = (list) => list.map(([l, n], i) => `<div class="metric"><div>${l}${i && list[i - 1][1] && n != null ? `<p class="mute">${show(M.pc(n, list[i - 1][1]), '%')} of the step before</p>` : ''}</div><b class="num">${show(n, 'n')}</b></div>`).join('');
-    const started = [['Landing page visits', v.visits], ['Applications started', v.started], ['Applications submitted', v.submitted]];
+    // Questions answered, from a custom page: keys look like step:03:Monthly income.
+    const steps = new Map(); for (const d of days) { const at = `${o.id}|${SAVED}|${d}|step:`; for (const [k, n] of Object.entries(db.funnel)) if (k.startsWith(at)) steps.set(k.slice(at.length), (steps.get(k.slice(at.length)) || 0) + n); }
+    const asked = [...steps].sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => [k.slice(3), n]);
+    const started = [['Landing page visits', v.visits], ['Applications started', v.started], ...asked, ['Applications submitted', v.submitted]];
     const watched = [['VSL page visits', v.vslVisits], ['Pressed play', v.vslVisits == null || v.play == null ? null : Math.round(v.vslVisits * v.play / 100)]];
     const known = (list, text) => (list.some((x) => x[1] != null) ? dropoff(list) : `<p class="mute">${text}</p>`);
     const pick = all.find((x) => x.k === trend) || all[0], band = bandOf(o.id, pick);

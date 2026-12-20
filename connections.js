@@ -4,7 +4,7 @@ const { one, all, run, transaction } = require('./db.js');
 const { Stop, need } = require('./stop.js');
 const { dayOf, clockOf, dayStart, pool, str } = require('./common.js');
 const { addDays } = require('./web/calc.js');
-const payments = require('./payments.js'), { CALENDARS, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
+const payments = require('./payments.js'), { CALENDARS, SITE, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
 
 // ---------- keys ----------
 // CONNECTIONS_KEY lives in Vercel, not in the database, so a copy of the database alone can't open the keys.
@@ -257,7 +257,7 @@ async function tick() {
   return {};
 }
 const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
-const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only', 'target'];
+const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only', 'target', 'page'];
 // Copying can bring along line breaks, invisible characters or the word Bearer. No key has any of those in it.
 const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200b-\u200f\u2060\ufeff]/g, '') : '');
 async function connect(b) {
@@ -308,4 +308,23 @@ async function choose(b) {
   const row = await one("UPDATE connections SET id=$1, extra=$2, state='{}', error='', busy=0, synced=0 WHERE id=$3 RETURNING id", crypto.randomUUID(), JSON.stringify(next), c.id);
   need(row, 'This connection was just changed somewhere else. Open Edit again.', 409); await run('UPDATE meta SET v=v+1'); return {};
 }
-module.exports = { links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };
+// ---------- counts from a custom page (web/track.js) ----------
+// Anyone can see a page's site code, so all it can do is add to that client's counts, a little at a time.
+const SITES = new Map(), EVENTS = { view: 'visits', start: 'started', submit: 'submitted' };
+async function collect(b, ip) {
+  const site = String(b.site || ''), now = Date.now(), day = dayOf(now);
+  need(SITE.test(site) && (Object.hasOwn(EVENTS, b.e) || b.e === 'step'), 'Bad request.');
+  let k = EVENTS[b.e];
+  if (b.e === 'step') {
+    const n = Number(b.n), name = str(b.step).replace(/[|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    need(Number.isInteger(n) && n >= 1 && n <= 40 && name, 'Bad request.'); k = `step:${String(n).padStart(2, '0')}:${name}`;
+  }
+  let known = SITES.get(site);
+  if (!known || known.until < now) { known = { on: !!(await one("SELECT 1 AS x FROM connections WHERE service='custom' AND extra LIKE $1", `%"site":"${site}"%`)), until: now + 6e4 }; SITES.set(site, known); }
+  if (!known.on) return;
+  const t = await one(`INSERT INTO tries VALUES($1,1,$2) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN tries.expires<$3 THEN 1 ELSE tries.n+1 END, expires=CASE WHEN tries.expires<$3 THEN excluded.expires ELSE tries.expires END RETURNING n`, 'collect|' + crypto.createHash('sha256').update(String(ip)).digest('hex'), now + 6e4, now);
+  if (t.n > 120) return; // one address, a minute
+  if (b.e === 'step' && !(await one('SELECT 1 AS x FROM hits WHERE site=$1 AND day=$2 AND k=$3', site, day, k)) && (await one("SELECT count(*)::int AS n FROM hits WHERE site=$1 AND day=$2 AND k LIKE 'step:%'", site, day)).n >= 60) return; // a form has only so many questions
+  await run('INSERT INTO hits VALUES($1,$2,$3,1) ON CONFLICT(site, day, k) DO UPDATE SET n=hits.n+1', site, day, k);
+}
+module.exports = { collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };
