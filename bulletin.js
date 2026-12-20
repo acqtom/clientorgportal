@@ -91,16 +91,17 @@ function board(d, was, ask) {
   return { state: now, text: parts.join('\n\n'), users: [...P.users] };
 }
 
-// #tomorrow-calendar, at 5 PM: how full tomorrow is, who isn't confirmed, and who still owes bookings today.
+// #tomorrow-calendar, at 5 PM: how many of tomorrow's calls are confirmed (only those count towards the target), who isn't confirmed, and who still owes bookings today.
 function tomorrow(d, was, ask) {
   const due = d.hour >= 17 && was.day !== d.today, now = { base: 1, day: due ? d.today : was.day || '' };
   if (!ask && !(was.base && due)) return { state: now };
-  const P = people(d), next = C.addDays(d.today, 1), on = d.calls.filter((c) => c.date === next && !OFF.includes(c.outcome)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')), want = Number(d.extra.target) || 10, gap = want - on.length;
+  const P = people(d), next = C.addDays(d.today, 1), on = d.calls.filter((c) => c.date === next && !OFF.includes(c.outcome)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')), want = Number(d.extra.target) || 10, gap = want - on.length; // gap: what is left to book even once every call is confirmed
   const loose = on.filter((c) => !handed(c)), behind = setters(d).map((p) => [p, progress(d, p).find((x) => x.k === 'booked')]).filter(([, k]) => k && !k.hit), by = new Map();
   for (const c of loose) by.set(c.setter || '', [...(by.get(c.setter || '') || []), c]);
   const todo = [...[...by].map(([who, list]) => `${who ? `${P.tag(who)}, confirm` : 'No setter yet. Someone confirm'} ${list.map((c) => P.name(c.prospect)).join(', ')} and send the handoff.`),
     ...(gap > 0 ? behind.map(([p, k]) => `${P.tag(p.name)}, you’re at ${k.n} of ${k.goal} bookings today. ${upper(s(k.goal - k.n, 'more call'))} to go.`) : [])];
-  const text = [`📅 **Tomorrow, ${day(next)}: ${on.length} of ${want} calls booked**`, gap > 0 ? `${s(gap, 'spot')} still to fill tonight.` : 'The calendar is full. 🎉',
+  const text = [`📅 **Tomorrow, ${day(next)}: ${on.length - loose.length} of ${want} calls confirmed**`,
+    loose.length || gap > 0 ? `Still to do tonight: ${[loose.length && `confirm ${s(loose.length, 'call')}`, gap > 0 && `book and confirm ${gap}${loose.length ? ' more' : ` more ${gap === 1 ? 'call' : 'calls'}`}`].filter(Boolean).join(', then ')}.` : 'Every call is confirmed and the calendar is full. 🎉',
     ...(on.length ? ['', ...on.map((c) => `${handed(c) ? '✅' : '⚠️'} ${c.time ? clock(c.time) : 'No time'} · ${P.name(c.prospect)}${c.closer ? ` with ${safe(c.closer)}` : ''}${handed(c) ? '' : ' · unconfirmed'}`)] : []),
     ...(todo.length ? ['', '**What to do now**', ...todo.map((x) => `• ${x}`)] : [])].join('\n');
   return { state: now, text, users: [...P.users] };

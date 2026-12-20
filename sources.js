@@ -301,7 +301,7 @@ const discord = {
   name: 'Discord', push: true, keyName: 'webhook',
   url(key) { const m = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com(\/api\/webhooks\/\d{10,30}\/[\w-]{30,120})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://discord.com/api/webhooks/.'); return base('DISCORD', 'https://discord.com') + m[1]; },
   async check(key, extra, client) {
-    need(!extra.target || (Number(extra.target) >= 1 && Number(extra.target) <= 500), 'Calls you want each day has to be a number from 1 to 500.');
+    need(!extra.target || (Number(extra.target) >= 1 && Number(extra.target) <= 500), 'Confirmed calls you want each day has to be a number from 1 to 500.');
     await send(this, this.url(key), { content: hello(client, this.about).slice(0, 1900), allowed_mentions: { parse: [] } }); return {};
   },
   post(key, title, text) { return this.say(key, `**${title}**\n${text}`); },

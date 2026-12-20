@@ -216,7 +216,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     S.postFails = true; await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.ok((await link('discordops')).error); S.postFails = false;
     await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.equal(to(1).length, 2, 'sent once Discord answers again'); assert.match(to(1)[1].content, /Dee\*\* \*\*no-showed/); assert.deepEqual(to(1)[1].allowed_mentions, { parse: [], users: ['123456789012345678'] }); assert.equal((await link('discordops')).error, '');
     await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.equal(to(1).length, 2); for (const s of ['discordeod', 'discordcal']) assert.equal((await post('announce', { offer: IB, service: s })).status, 200);
-    assert.match(to(5)[1].content, /End of day sales overview/); assert.match(to(3)[1].content, /of 8 calls booked/); assert.equal((await post('announce', { offer: IB, service: 'discordops' })).status, 400); assert.equal((await post('announce', { offer: IB, service: 'discordeod' }, '')).status, 401);
+    assert.match(to(5)[1].content, /End of day sales overview/); assert.match(to(3)[1].content, /of 8 calls confirmed/); assert.equal((await post('announce', { offer: IB, service: 'discordops' })).status, 400); assert.equal((await post('announce', { offer: IB, service: 'discordeod' }, '')).status, 401);
     const n = S.seen.length, tick = async () => { const r = await fetch(base + '/api/tick'); assert.deepEqual([r.status, await r.json()], [200, {}]); }; await tick(); assert.ok(S.seen.length >= n); const m = S.seen.length; await tick(); assert.equal(S.seen.length, m, 'at most once a minute');
   });
 

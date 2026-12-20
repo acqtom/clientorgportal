@@ -31,8 +31,9 @@ test('leaderboard: new leader, the evening table, and last month’s winner', ()
 
 test('tomorrow: how full it is and who has to act', () => {
   const next = '2026-12-21', d = (hour) => data([call('a', { date: next }), call('b', { date: next, time: '09:00', handoff: { sent: true } }), call('x', { date: next, outcome: 'Cancelled' })], { hour, extra: { target: '10' } }), s0 = base('discordcal', data([]));
-  assert.equal(B.discordcal(d(16), s0).text, undefined); const r = B.discordcal(d(17), s0); assert.match(r.text, /2 of 10 calls booked/); assert.match(r.text, /8 spots still to fill/); assert.ok(r.text.indexOf('9:00 AM') < r.text.indexOf('3:00 PM')); assert.match(r.text, /⚠️ 3:00 PM · \*\*Lead a\*\*/);
+  assert.equal(B.discordcal(d(16), s0).text, undefined); const r = B.discordcal(d(17), s0); assert.match(r.text, /1 of 10 calls confirmed/, 'an unconfirmed call does not count'); assert.match(r.text, /confirm 1 call, then book and confirm 8 more\./); assert.ok(r.text.indexOf('9:00 AM') < r.text.indexOf('3:00 PM')); assert.match(r.text, /⚠️ 3:00 PM · \*\*Lead a\*\*/);
   assert.match(r.text, /Lou\*\*, you’re at 0 of 3 bookings today\. 3 more calls to go/); assert.match(r.text, /confirm \*\*Lead a\*\*/); assert.equal(B.discordcal(d(18), r.state).text, undefined);
+  const two = (sent) => B.discordcal(data([call('a', { date: next, handoff: { sent: true } }), call('b', { date: next, handoff: { sent } })], { extra: { target: '1' } }), {}, true).text; assert.match(two(false), /1 of 1 calls confirmed\*\*\nStill to do tonight: confirm 1 call\./, 'not done while one is unconfirmed'); assert.match(two(true), /Every call is confirmed/);
 });
 
 test('end of day: the numbers, each person, the month and tomorrow', () => {
