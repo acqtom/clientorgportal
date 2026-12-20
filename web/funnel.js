@@ -141,46 +141,47 @@
   };
 
   // ---------- funnel metrics ----------
-  const SCORES = { at: ['At target', 'green'], good: ['Good', 'blue'], watch: ['Watch', 'amber'], work: ['Work this', 'red'], low: ['Low sample', 'grey'], none: ['Not scored', 'dark'] };
+  const SCORES = { red: ['Priority now', 'red'], orange: ['Not quite at KPI', 'amber'], green: ['On KPI', 'green'], low: ['Not enough data yet', 'grey'], none: ['No KPI', 'dark'] };
   const ALL = M.FUNNEL.flatMap((g) => g[1]), SAVED = 'VSL'; // SAVED is part of every stored key, from when there were two funnels
   let stage = 0, only = '', trend = 'cpm', long = false;
   const dayEntries = (id, d) => Object.fromEntries(ALL.filter((x) => x.manual).map((x) => [x.k, db.funnel[`${id}|${SAVED}|${d}|${x.k}`]]));
   const values = (o, days) => M.funnelValues(days.map((d) => dayEntries(o.id, d)), C.stats(callsFor(o.id), days[0], days.at(-1)), typed(o.id, names(o, 'setter'), days));
   const bandOf = (id, x) => { const b = cfg(id).bands[`${SAVED}|${x.k}`]; return b === undefined ? x.band : b || undefined; };
-  const bandText = (x, b) => { const [lo, hi] = [...b].sort((a, c) => a - c); return lo === hi ? show(lo, x.fmt) : `${show(lo, x.fmt)}–${show(hi, x.fmt)}`; };
+  const kpiText = (x, b) => `KPI ${x.dir < 0 ? '≤ ' : ''}${show(b[1], x.fmt)}`;
+  const weekDone = (days) => days.filter((d) => d < today()).length / 7;
 
   clientPages.funnel = (o) => {
     const days = weekDays(), v = values(o, days), each = days.map((d) => values(o, [d])), groups = M.FUNNEL, all = ALL, owner = !document.body.classList.contains('member');
-    const st = C.stats(callsFor(o.id), days[0], days[6]), sc = (x, val) => M.score(x, val, bandOf(o.id, x));
+    const st = C.stats(callsFor(o.id), days[0], days[6]), done = weekDone(days), sc = (x, val) => M.score(x, val, bandOf(o.id, x), done);
     const counts = Object.fromEntries(Object.keys(SCORES).map((k) => [k, all.filter((x) => sc(x, v) === k).length]));
     const shown = only ? all.filter((x) => sc(x, v) === only) : groups[stage][1];
-    const card = (x) => { const b = bandOf(o.id, x), [, color] = SCORES[sc(x, v)]; const open = owner || x.manual; return `<section class="card fm" ${open ? `data-act="metric" data-offer="${o.id}" data-k="${x.k}"` : ''}><div class="row"><h3>${open ? `<button data-act="metric" data-offer="${o.id}" data-k="${x.k}" data-on="name" title="${x.manual ? 'Add numbers' : 'Set a target'}">${x.label}</button>` : x.label}</h3>${b ? `<span class="band"><i class="dot ${color}"></i>${bandText(x, b)}</span>` : `<span class="unit">${{ n: '#', x: '×' }[x.fmt] || x.fmt}</span>`}</div><div class="big num">${show(v[x.k], x.fmt)}</div><p class="mute">${x.note}</p></section>`; };
+    const card = (x) => { const b = bandOf(o.id, x), is = sc(x, v), [word, color] = SCORES[is], pacing = x.adds && done > 0 && done < 1 && (is === 'orange' || is === 'red'); const open = owner || x.manual; return `<section class="card fm k-${is}" ${open ? `data-act="metric" data-offer="${o.id}" data-k="${x.k}"` : ''}><div class="row"><h3>${open ? `<button data-act="metric" data-offer="${o.id}" data-k="${x.k}" data-on="name" title="${x.manual ? 'Add numbers' : 'Set its KPI'}">${x.label}</button>` : x.label}</h3>${b ? `<span class="band"><i class="dot ${color}"></i>${kpiText(x, b)}</span>` : `<span class="unit">${{ n: '#', x: '×' }[x.fmt] || x.fmt}</span>`}</div><div class="big num">${show(v[x.k], x.fmt)}</div><p class="mute">${x.note}</p>${b ? `<p class="kstat">${word}${pacing ? ` · should be ${show(Math.ceil(b[1] * done), x.fmt)} by now` : ''}</p>` : ''}</section>`; };
     const dropoff = (list) => list.map(([l, n], i) => `<div class="metric"><div>${l}${i && list[i - 1][1] && n != null ? `<p class="mute">${show(M.pc(n, list[i - 1][1]), '%')} of the step before</p>` : ''}</div><b class="num">${show(n, 'n')}</b></div>`).join('');
     const started = [['Landing page visits', v.visits], ['Applications started', v.started], ['Applications submitted', v.submitted]];
     const watched = [['VSL page visits', v.vslVisits], ['Pressed play', v.vslVisits == null || v.play == null ? null : Math.round(v.vslVisits * v.play / 100)]];
     const known = (list, text) => (list.some((x) => x[1] != null) ? dropoff(list) : `<p class="mute">${text}</p>`);
     const pick = all.find((x) => x.k === trend) || all[0], band = bandOf(o.id, pick);
     page(`<h1 class="title">Funnel metrics</h1><div class="bar">${weekTools()}</div>
-      <div class="row head bar"><div class="tools">${Object.entries(SCORES).map(([k, [l, c]]) => `<button class="pill ${only === k ? 'chip' : 'line'} ${counts[k] ? '' : 'faint'}" data-act="only" data-k="${k}" aria-pressed="${only === k}"><i class="dot ${c}"></i><b>${counts[k]}</b> ${l}</button>`).join('')}</div><button class="pill line" data-act="funnelcsv" data-offer="${o.id}">${icon('down')}Export CSV</button></div>
+      <div class="row head bar"><div class="tools">${Object.entries(SCORES).map(([k, [l, c]]) => `<button class="pill ${only === k ? 'chip' : 'line'} ${counts[k] ? '' : 'faint'}" data-act="only" data-k="${k}" aria-pressed="${only === k}"><i class="dot ${c}"></i><b>${counts[k]}</b> ${l}</button>`).join('')}</div><div class="tools">${owner ? `<button class="pill main" data-act="kpis" data-offer="${o.id}">Set KPIs</button>` : ''}<button class="pill line" data-act="funnelcsv" data-offer="${o.id}">${icon('down')}Export CSV</button></div></div>
       <div class="tools bar">${groups.map(([g], i) => `<button class="pill ${!only && i === stage ? 'chip' : 'line'}" data-act="stage" data-k="${i}" aria-pressed="${!only && i === stage}">${g}</button>`).join('')}</div>
       <div class="fms">${shown.map(card).join('') || '<p class="mute">No metrics have this score this week.</p>'}</div>
       <div class="halves gapt">${box('Application', 'Where people leave', known(started, 'Nothing in for this week yet. Click a card above to add numbers.'))}${box('VSL engagement', 'How far people get', known(watched, 'Nothing in for this week yet. Click a card above to add numbers.') + (v.engage != null ? `<div class="metric"><div>Average watched<p class="mute">VSL engagement rate</p></div><b class="num">${show(v.engage, '%')}</b></div>` : ''))}
-        ${box('Metric trend', 'One metric over time, against its target', `<div class="tools"><select class="pill chip" data-change="trend" aria-label="Metric">${all.map((x) => `<option value="${x.k}" ${x === pick ? 'selected' : ''}>${x.label}</option>`).join('')}</select><div class="seg"><button data-act="long" data-k="" aria-pressed="${!long}">This week</button><button data-act="long" data-k="1" aria-pressed="${long}">12 weeks</button></div></div><div class="chart" id="trend" data-label="${esc(pick.label)} over time"></div><div class="legend"><span>Actual</span>${band ? '<span class="dash">Target</span>' : ''}</div>`)}
+        ${box('Metric trend', 'One metric over time, against its KPI', `<div class="tools"><select class="pill chip" data-change="trend" aria-label="Metric">${all.map((x) => `<option value="${x.k}" ${x === pick ? 'selected' : ''}>${x.label}</option>`).join('')}</select><div class="seg"><button data-act="long" data-k="" aria-pressed="${!long}">This week</button><button data-act="long" data-k="1" aria-pressed="${long}">12 weeks</button></div></div><div class="chart" id="trend" data-label="${esc(pick.label)} over time"></div><div class="legend"><span>Actual</span>${band ? '<span class="dash">KPI</span>' : ''}</div>`)}
         ${box('Call outcomes', 'Calls by result', outcomes(st))}</div>`);
 
     const points = long ? Array.from({ length: 12 }, (_, i) => C.addDays(days[0], (i - 11) * 7)) : days, got = long ? points.map((d) => values(o, weekDays(d))[pick.k]) : each.map((e) => e[pick.k]), axis = (f) => (n) => show(n, f), names7 = days.map((d, i) => [i, dayName(d)]);
     const future = (list) => list.map((n, i) => (points[i] > today() ? null : n));
-    lineChart($('#trend'), { series: [{ values: future(got), color: 'var(--blue)', fill: true }, ...(band ? [{ values: points.map(() => band[1]), color: 'var(--mute)', dash: true }] : [])], count: points.length, height: 210, axis: axis(pick.fmt), ticks: long ? [0, 4, 8, 11].map((i) => [i, day(points[i])]) : names7, tip: (i) => `${long ? 'Week of ' + day(points[i]) : dayName(points[i])}<br>${show(future(got)[i], pick.fmt)}` });
+    lineChart($('#trend'), { series: [{ values: future(got), color: 'var(--blue)', fill: true }, ...(band ? [{ values: points.map(() => band[1] / (pick.adds && !long ? 7 : 1)), color: 'var(--mute)', dash: true }] : [])], count: points.length, height: 210, axis: axis(pick.fmt), ticks: long ? [0, 4, 8, 11].map((i) => [i, day(points[i])]) : names7, tip: (i) => `${long ? 'Week of ' + day(points[i]) : dayName(points[i])}<br>${show(future(got)[i], pick.fmt)}` });
   };
   ACT.stage = (d) => { stage = +d.k; only = ''; render(); };
   ACT.only = (d) => { only = only === d.k ? '' : d.k; render(); };
   ACT.long = (d) => { long = !!d.k; render(); };
   CHANGE.trend = (v) => { trend = v; render(); };
-  // A card opens its days (for numbers that are typed) and its target (king admin only).
+  // A card opens its days (for numbers that are typed) and its KPI (king admin only).
   ACT.metric = (d) => {
     const x = ALL.find((y) => y.k === d.k), b = bandOf(d.offer, x) || ['', ''], unit = x.fmt === 'n' ? '' : ` (${x.fmt})`, days = weekDays(), owner = !document.body.classList.contains('member'), key = (day1) => `${d.offer}|${SAVED}|${day1}|${x.k}`;
     const boxes = x.manual ? `<p class="mute wide">${x.manual === 'sum' ? 'The card adds the days up.' : 'The card shows the average of the days filled in.'} Leave a day empty if you have no number.</p>${days.map((y, i) => `<label>${dayName(y)}${unit}<input name="d${i}" inputmode="decimal" value="${db.funnel[key(y)] ?? ''}" ${y > today() ? 'disabled' : ''}></label>`).join('')}` : '';
-    const aims = owner ? `<h3 class="wide">Target</h3><label>Good from${unit}<input name="good" inputmode="decimal" value="${b[0]}"></label><label>On target at${unit}<input name="target" inputmode="decimal" value="${b[1]}"></label><p class="mute wide">${x.dir > 0 ? 'Higher' : 'Lower'} is better for this one. Empty both boxes to stop scoring it.</p>` : '';
+    const aims = owner ? `<h3 class="wide">KPI</h3><label>KPI${x.adds ? ' for the week' : ''}${unit}<input name="target" inputmode="decimal" value="${b[1]}"></label><label>Red ${x.dir > 0 ? 'below' : 'above'}${unit}<input name="good" inputmode="decimal" value="${b[0]}" placeholder="${x.dir > 0 ? '−' : '+'}20%"></label><p class="mute wide">${x.dir > 0 ? 'Higher' : 'Lower'} is better. Green is on KPI, orange is in between. Empty both boxes for no KPI.</p>` : '';
     openDialog(x.label, boxes + aims, (f) => {
       const next = { ...db.funnel };
       if (x.manual) for (const [i, y] of days.entries()) {
@@ -191,17 +192,34 @@
       }
       let bands = null;
       if (owner) {
-        const raw = [f.get('good').trim(), f.get('target').trim()], n = raw.map(amount);
-        if (raw.some(Boolean) && (raw.some((r) => !r) || n.includes(null))) return 'Fill in both target boxes with numbers, or empty both.';
-        if (raw[0] && (n[1] - n[0]) * x.dir < 0) return `The target should be ${x.dir > 0 ? 'at or above' : 'at or below'} the “good from” number.`;
-        if (raw.join() !== b.join()) bands = { ...cfg(d.offer).bands, [`${SAVED}|${x.k}`]: raw[0] ? n : null };
+        const got = readBand(x, f.get('target'), f.get('good')); if (typeof got === 'string') return got;
+        if (String(got || ['', '']) !== String(b)) bands = { ...cfg(d.offer).bands, [`${SAVED}|${x.k}`]: got };
       }
       if (x.manual && !put('funnel', next)) return 'Not saved.';
       if (bands && !setCfg(d.offer, { bands })) return 'Not saved.';
     });
   };
+  // The KPI and red boxes as typed. A message if they don't make sense.
+  const readBand = (x, kpi, red) => {
+    const raw = [kpi.trim(), red.trim()], n = raw.map((r) => (r ? amount(r) : null));
+    const got = raw.some((r, i) => r && n[i] == null) ? 'use numbers of 0 or more.' : M.bandFrom(x, ...n);
+    return typeof got === 'string' ? `${x.label}: ${got}` : got;
+  };
+  // Every KPI of the open tab in one go.
+  ACT.kpis = (d) => {
+    const [name, list] = M.FUNNEL[stage];
+    const row = (x) => { const b = bandOf(d.offer, x) || ['', ''], u = x.fmt === 'n' ? '' : ` (${x.fmt})`; return `<span>${x.label}${u}</span><input name="kpi-${x.k}" inputmode="decimal" value="${b[1]}" aria-label="KPI for ${x.label}"><span class="redin"><i>${x.dir > 0 ? 'below' : 'above'}</i><input name="red-${x.k}" inputmode="decimal" value="${b[0]}" placeholder="${x.dir > 0 ? '−' : '+'}20%" aria-label="${x.label} is red ${x.dir > 0 ? 'below' : 'above'}"></span>`; };
+    openDialog(`${name} KPIs`, `<p class="mute wide">Green is on KPI. Orange is between the two numbers. Red is past the red one. Totals like calls and cash are for a full week. Leave a row empty for no KPI.</p><div class="wide kpis"><b>Metric</b><b>KPI</b><b>Red</b>${list.map(row).join('')}</div>`, (f) => {
+      const bands = { ...cfg(d.offer).bands };
+      for (const x of list) {
+        const got = readBand(x, f.get(`kpi-${x.k}`), f.get(`red-${x.k}`)); if (typeof got === 'string') return got;
+        if (String(got) !== String(bandOf(d.offer, x) || null)) bands[`${SAVED}|${x.k}`] = got;
+      }
+      if (!setCfg(d.offer, { bands })) return 'Not saved.';
+    });
+  };
   ACT.funnelcsv = (d) => {
     const o = window.Client.clientOf(d.offer), days = weekDays(), v = values(o, days), each = days.map((x) => values(o, [x])), r = (n) => (n == null ? '' : Math.round(n * 100) / 100);
-    download(`${o.id}-funnel-${days[0]}.csv`, [['Stage', 'Metric', 'Unit', ...days, 'Week', 'Score'], ...M.FUNNEL.flatMap(([g, list]) => list.map((x) => [g, x.label, x.fmt === 'n' ? '#' : x.fmt, ...each.map((e) => r(e[x.k])), r(v[x.k]), SCORES[M.score(x, v, bandOf(o.id, x))][0]]))]);
+    download(`${o.id}-funnel-${days[0]}.csv`, [['Stage', 'Metric', 'Unit', ...days, 'Week', 'Score'], ...M.FUNNEL.flatMap(([g, list]) => list.map((x) => [g, x.label, x.fmt === 'n' ? '#' : x.fmt, ...each.map((e) => r(e[x.k])), r(v[x.k]), SCORES[M.score(x, v, bandOf(o.id, x), weekDone(days))][0]]))]);
   };
 })();

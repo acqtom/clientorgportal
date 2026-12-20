@@ -72,8 +72,14 @@ test('funnel values and scoring', () => {
   assert.deepEqual([v.spend, v.clicks, v.ctr, v.cpc, v.roas, v.connRate, v.google], [1000, 200, 2, 5, 1, 50, null]);
   const x = (k) => M.FUNNEL.flatMap((g) => g[1]).find((y) => y.k === k);
   const at = (k, n) => M.score(x(k), { [k]: n });
-  assert.deepEqual([at('ctr', 2), at('ctr', 1), at('ctr', 0.8), at('ctr', 0.5)], ['at', 'good', 'watch', 'work']);
-  assert.deepEqual([at('cpm', 30), at('cpm', 80), at('cpm', 96), at('cpm', 120)], ['at', 'good', 'watch', 'work']);
-  assert.equal(M.score(x('costBooked'), v), 'low'); assert.equal(at('hook', 5), 'none');
+  assert.deepEqual([at('ctr', 2), at('ctr', 1.5), at('ctr', 1), at('ctr', 0.9)], ['green', 'orange', 'orange', 'red']);
+  assert.deepEqual([at('cpm', 30), at('cpm', 31), at('cpm', 80), at('cpm', 81)], ['green', 'orange', 'orange', 'red']);
+  assert.equal(M.score(x('costBooked'), v), 'low'); assert.equal(at('hook', 5), 'none'); assert.equal(at('ctr', null), 'low');
+  const part = (k, n, band, done) => M.score(x(k), { [k]: n, scheduled: 9 }, band, done);
+  assert.deepEqual([part('cash', 30, [80, 100], 2 / 7), part('cash', 25, [80, 100], 2 / 7), part('cash', 20, [80, 100], 2 / 7), part('cash', 90, [80, 100], 1)], ['green', 'orange', 'red', 'orange'], 'weekly totals are held to the days so far');
+  assert.deepEqual([part('cash', 0, [80, 100], 0), part('cash', 100, [80, 100], 0)], ['low', 'green'], 'the first day');
+  assert.deepEqual([part('showRate', 40, [45, 60], 2 / 7), part('refundCount', 3, [2, 1], 2 / 7)], ['red', 'red'], 'rates and limits are never shared out');
+  assert.deepEqual([M.bandFrom(x('cash'), 100, null), M.bandFrom(x('cpm'), 50, null), M.bandFrom(x('cpm'), 50, 70), M.bandFrom(x('cpm'), null, null)], [[80, 100], [60, 50], [70, 50], null]);
+  for (const bad of [['cash', 50, 60], ['cpm', 50, 40], ['cash', null, 5], ['showRate', 120, 50]]) assert.equal(typeof M.bandFrom(x(bad[0]), bad[1], bad[2]), 'string');
   for (const n of Object.values(M.funnelValues([], C.stats([], 'a', 'b'), {}))) assert.ok(n === null || Number.isFinite(n));
 });

@@ -28,7 +28,7 @@
   }
 
   // ---------- funnel ----------
-  // manual: 'sum' adds the days up, 'avg' averages them. band: [good from, on target at]. den: what a rate is a share of.
+  // manual: 'sum' adds the days up, 'avg' averages them. band: [red past this, KPI]. adds: grows through the week. den: what a rate is a share of.
   const typed = (k, label, fmt, manual, o) => ({ k, label, fmt, manual, note: manual === 'sum' ? 'Week total of daily entries' : 'Average of daily entries', dir: 1, ...o });
   const calc = (k, label, fmt, note, f, o) => ({ k, label, fmt, note, f, dir: 1, ...o });
   const board = (k, label, fmt, f, o) => calc(k, label, fmt, 'From the sales board', f, o);
@@ -97,6 +97,9 @@
   ];
   const FUNNEL = [['Marketing', AWARE], ['Funnel', CAPTURE], ['Sales', [...SETTING, ...CLOSING]]];
 
+  const ADDS = ['spend', 'booked', 'dials', 'connections', 'scheduled', 'shown', 'perCloser', 'secondBooked', 'deals', 'depos', 'cash', 'revenue'];
+  for (const x of FUNNEL.flatMap((g) => g[1])) x.adds = x.dir > 0 && (x.manual === 'sum' || ADDS.includes(x.k));
+
   // days: [{key: number}] typed entries. s: sales stats. e: rep scorecard entries added up.
   function funnelValues(days, s, e) {
     const all = FUNNEL.flatMap(([, list]) => list), v = {};
@@ -108,20 +111,28 @@
     for (const x of all.filter((y) => !y.manual)) v[x.k] = x.f(v, s, e);
     return v;
   }
-  // band[0] is where "good" starts and band[1] is the target, for either direction.
-  function score(x, v, band = x.band) {
-    const n = v[x.k];
-    if (n == null || !band) return 'none';
-    if (x.den && (v[x.den] || 0) < 5) return 'low';
-    const [good, target] = band, d = x.dir;
-    if (n * d >= target * d) return 'at';
-    if (n * d >= good * d) return 'good';
-    return n * d >= good * (1 - 0.2 * d) * d ? 'watch' : 'work';
+  // green = on KPI, orange = between the two numbers, red = past the red one. done: how much of the week is over,
+  // so a weekly total is held to what it should be by now and not to the whole week.
+  function score(x, v, band = x.band, done = 1) {
+    const n = v[x.k], d = x.dir, part = x.adds ? done : 1;
+    if (!band) return 'none';
+    if (n == null || (x.den && (v[x.den] || 0) < 5)) return 'low';
+    const [red, kpi] = band;
+    if (n * d >= kpi * d) return 'green';
+    if (!part) return 'low';
+    return n * d >= kpi * part * d ? 'green' : n * d >= red * part * d ? 'orange' : 'red';
+  }
+  // Two typed boxes into a band. With no red number, red starts 20% off the KPI. Returns a message when they don't fit.
+  function bandFrom(x, kpi, red) {
+    if (kpi == null) return red == null ? null : 'add the KPI too, or empty both boxes.';
+    if (x.fmt === '%' && Math.max(kpi, red ?? 0) > 100) return 'a rate can’t be more than 100%.';
+    if (red == null) return [Math.round(kpi * (1 - 0.2 * x.dir) * 100) / 100, kpi];
+    return (kpi - red) * x.dir < 0 ? `red should start ${x.dir > 0 ? 'at or below' : 'at or above'} the KPI.` : [red, kpi];
   }
 
   // What you keep after fees, turned into the price to charge, rounded up to the next $50.
   const charge = (keep, feePct, flat = 0.3) => Math.ceil((keep + (feePct ? flat : 0)) / (1 - feePct / 100) / 50 - 1e-9) * 50;
 
-  const api = { ENTRIES, dials, goalsFor, confirmGoal, PRIZE, race, pace, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
+  const api = { ENTRIES, dials, goalsFor, confirmGoal, PRIZE, race, pace, FUNNEL, funnelValues, score, bandFrom, charge, per, pc, WEEKS: 52 / 12 };
   if (typeof module !== 'undefined') module.exports = api; else root.Metrics = api;
 })(globalThis);
