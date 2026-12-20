@@ -15,6 +15,8 @@
     const { dials: d, connect, booked, commission } = all, answered = d && connect ? Math.round(d * connect / 100) : undefined;
     return Object.fromEntries(Object.entries({ dials: d, answered, booked, commission }).filter(([, n]) => n != null));
   }
+  // Confirmed calls the team wants on tomorrow's calendar. Older clients set it with their Discord channel.
+  const confirmGoal = (goals, old) => goals?.confirmed || Number(old) || 10;
   // The month's race. Most cash wins. Units closed, then calls booked, settle a tie. The prize is for setters.
   const PRIZE = 500;
   const race = (names, calls, from, to, stats, role = 'setter') => names.map((p) => ({ p, s: stats(calls.filter((c) => c[role] === p), from, to) })).sort((a, b) => b.s.cash - a.s.cash || b.s.closes - a.s.closes || b.s.booked - a.s.booked);
@@ -120,6 +122,6 @@
   // What you keep after fees, turned into the price to charge, rounded up to the next $50.
   const charge = (keep, feePct, flat = 0.3) => Math.ceil((keep + (feePct ? flat : 0)) / (1 - feePct / 100) / 50 - 1e-9) * 50;
 
-  const api = { ENTRIES, dials, goalsFor, PRIZE, race, pace, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
+  const api = { ENTRIES, dials, goalsFor, confirmGoal, PRIZE, race, pace, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
   if (typeof module !== 'undefined') module.exports = api; else root.Metrics = api;
 })(globalThis);
