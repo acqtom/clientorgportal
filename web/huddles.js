@@ -1,5 +1,6 @@
 // Daily Huddles: the day's numbers and feedback fill themselves in, and what's typed is saved per client and day.
 (function () {
+  const crew = (o) => o.team.filter((p) => p.role !== 'admin'); // admins aren't reps
   const A = window.App, C = window.Calc, H = window.Huddle;
   const { $, esc, usdShort, today, day, longDay, icon, db, put, callsFor, options, openDialog, render, clientPages, ACT, CHANGE } = A;
   const { page, cfg, setCfg, amount, handed, clock, byTime, goalsFor } = window.Client;
@@ -24,7 +25,7 @@
   const at = (o, d, f, p) => `data-change="hud" data-offer="${o.id}" data-day="${d}" data-f="${esc(f)}" data-p="${p}"`;
   const area = (o, d, f, p, label, auto = '', hint = '') => `<textarea class="auto" rows="1" ${at(o, d, f, p)} data-auto="${esc(auto)}" aria-label="${esc(label)}" placeholder="${esc(hint)}" maxlength="2000">${esc(read(o, d, f)?.[p] ?? auto)}</textarea>`;
   const text = (o, d, f, p, label, hint = '', type = 'text') => `<input class="in" type="${type}" ${at(o, d, f, p)} value="${esc(read(o, d, f)?.[p] ?? '')}" aria-label="${esc(label)}" placeholder="${esc(hint)}" maxlength="300">`;
-  const who = (o, d, f, p, label, auto = '') => { const v = read(o, d, f)?.[p] ?? auto; return `<select class="in" ${at(o, d, f, p)} data-auto="${esc(auto)}" aria-label="${esc(label)}">${auto ? '' : '<option value="">Rep</option>'}${options([...new Set([...o.team.map((x) => x.name), v].filter(Boolean))], v)}</select>`; };
+  const who = (o, d, f, p, label, auto = '') => { const v = read(o, d, f)?.[p] ?? auto; return `<select class="in" ${at(o, d, f, p)} data-auto="${esc(auto)}" aria-label="${esc(label)}">${auto ? '' : '<option value="">Rep</option>'}${options([...new Set([...crew(o).map((x) => x.name), v].filter(Boolean))], v)}</select>`; };
 
   // ---------- KPIs ----------
   // A day's KPIs, until someone sets their own: any weekly targets saved earlier, shared over seven days.
@@ -77,11 +78,11 @@
   }
 
   clientPages.huddles = (o) => {
-    const t = today(), d = shown || t, next = C.addDays(d, 1), calls = callsFor(o.id), s = C.stats(calls, d, d), team = [...o.team].sort((a, b) => (a.role === 'closer') - (b.role === 'closer')).map((p) => study(o, p, calls, d));
+    const t = today(), d = shown || t, next = C.addDays(d, 1), calls = callsFor(o.id), s = C.stats(calls, d, d), team = crew(o).sort((a, b) => (a.role === 'closer') - (b.role === 'closer')).map((p) => study(o, p, calls, d));
     const past = Array.from({ length: 30 }, (_, i) => C.addDays(d, -1 - i)).map((x) => C.stats(calls, x, x)).filter((x) => x.scheduled > 0).map((x) => H.values('team', x, {}, 0)), all = H.rows('team', H.values('team', s, {}, 0), base(o, 'team'), past), T = Object.fromEntries(all.map((x) => [x.k, x])), setters = team.filter((r) => r.role === 'setter'), closers = team.filter((r) => r.role === 'closer');
     const sum = (list, k) => { const got = list.map((r) => r.list.find((x) => x.k === k).value).filter((n) => n != null); return got.length ? got.reduce((a, n) => a + n, 0) : null; };
     const dials = sum(setters, 'dials'), picked = setters.reduce((n, r) => n + (db.entries[`${o.id}|${r.name}|${d}|answered`] || 0), 0), unlogged = calls.filter((c) => c.date === d && !c.outcome).length;
-    const nameOr = (name, fall) => (o.team.some((p) => p.name === name) ? name : fall), worst = [...team].filter((r) => r.score != null).sort((a, b) => a.score - b.score);
+    const nameOr = (name, fall) => (crew(o).some((p) => p.name === name) ? name : fall), worst = [...team].filter((r) => r.score != null).sort((a, b) => a.score - b.score);
 
     // 1. Intro
     const wins = team.flatMap((r) => [...(r.role === 'closer' ? r.calls.filter((c) => c.outcome === 'Closed').map((c) => [r.name, `Closed ${c.prospect}${c.revenue ? ` for ${show(c.revenue, '$')}` : ''}`]) : []), ...r.list.filter((x) => x.best && ['dials', 'booked', 'closes', 'cash'].includes(x.k)).map((x) => [r.name, `Best day in the last 30 for ${x.label.toLowerCase()}: ${show(x.value, x.fmt)}`]), ...(r.verdict === 'yes' ? [[r.name, 'Hit every KPI']] : [])]);
@@ -99,7 +100,7 @@
     ].filter(Boolean);
     const rate = (x, text) => (x.value == null ? '—' : `<span class="${tone(x)}">${show(x.value, x.fmt)}</span> <span class="mute">${text}${x.goal == null ? '' : `, KPI ${show(x.goal, x.fmt)}`}</span>`), small = (l, v) => `<div><p class="mute">${l}</p><b class="num">${v}</b></div>`;
     const overall = [['scheduled', 'Calls on calendar', s.cancelled + s.rescheduled ? `<span class="mute">${s.cancelled + s.rescheduled} more cancelled or moved</span>` : '—'], ['shown', 'Calls shown', rate(T.showRate, 'show rate')], ['closes', 'Calls closed', rate(T.closeRate, 'close rate')], ['cash', 'CC (cash collected)', rate(T.perClose, 'per close')]];
-    const focus = nameOr(read(o, d, 'focus')?.rep, nameOr(before(o, d, 'next')?.rep, worst[0]?.name || o.team[0]?.name || '')), R = team.find((r) => r.name === focus), picker = nameOr(before(o, d, 'next')?.rep, worst[0]?.name || o.team[0]?.name || '');
+    const focus = nameOr(read(o, d, 'focus')?.rep, nameOr(before(o, d, 'next')?.rep, worst[0]?.name || crew(o)[0]?.name || '')), R = team.find((r) => r.name === focus), picker = nameOr(before(o, d, 'next')?.rep, worst[0]?.name || crew(o)[0]?.name || '');
     const teamPick = read(o, d, 'team')?.k, TK = all.find((x) => x.k === teamPick) || weakest || T.showRate, steps = cfg(o.id).steps;
     const ticks = (r) => { const mine = steps.filter(([w]) => w === r.role), live = r.calls.filter((c) => !['Cancelled', 'Rescheduled'].includes(c.outcome)), want = mine.length * live.length; return want ? `${live.reduce((n, c) => n + mine.filter(([w, l]) => window.Client.ticked(c, `${w}:${l}`)).length, 0)} of ${want}` : '—'; };
     const lines = (list) => list.map((x) => '• ' + x).join('\n');
@@ -116,7 +117,7 @@
 
     // 3. Tomorrow
     const ahead = calls.filter((c) => c.date === next && !['Cancelled', 'Rescheduled'].includes(c.outcome)), bare = ahead.filter((c) => !c.outcome && !handed(c) && !c.checks?.cleared), per = closers.map((r) => [r.name, ahead.filter((c) => c.closer === r.name).length]).filter((x) => x[1]);
-    const blocks = rowsOf(o, d, 'block'), open = Array.from({ length: 14 }, (_, i) => C.addDays(d, -1 - i)).flatMap((x) => rowsOf(o, x, 'block').filter(([, b]) => !b.done && b.what).map(([n]) => [x, n])), nextAuto = worst.find((r) => r.name !== focus)?.name || o.team.find((p) => p.name !== focus)?.name || focus;
+    const blocks = rowsOf(o, d, 'block'), open = Array.from({ length: 14 }, (_, i) => C.addDays(d, -1 - i)).flatMap((x) => rowsOf(o, x, 'block').filter(([, b]) => !b.done && b.what).map(([n]) => [x, n])), nextAuto = worst.find((r) => r.name !== focus)?.name || crew(o).find((p) => p.name !== focus)?.name || focus;
     const blockRow = ([x, n]) => { const f = 'block:' + n, done = read(o, x, f)?.done; return `<tr><td>${who(o, x, f, 'rep', 'Rep')}${x === d ? '' : `<small class="mute">From ${day(x)}</small>`}</td><td>${text(o, x, f, 'what', 'Blocker', 'What’s in the way?')}</td><td>${text(o, x, f, 'plan', 'What I’ll do', 'What I’ll do')}</td><td>${text(o, x, f, 'by', 'By when', '', 'date')}</td><td class="c"><input type="checkbox" ${at(o, x, f, 'done')} ${done ? 'checked' : ''} aria-label="Done"></td></tr>`; };
     const tomorrow = `${head(3, d === t ? 'Tomorrow’s preparation' : `Preparation for ${day(next, { weekday: 'long' })}`, day(next, longDay))}
       ${card('On the calendar', '', `<div class="strip flat">${small('Calls', ahead.length)}${small('Unconfirmed', `<span class="${bare.length ? 'neg' : ''}">${bare.length}</span>`)}${per.map(([n, c]) => small(esc(n), c)).join('')}</div>${bare.length ? `<p class="mute gapt">No handoff yet: ${bare.sort(byTime).slice(0, 12).map((c) => `${esc(c.prospect)}${c.time ? ' at ' + clock(c.time) : ''}`).join(', ')}${bare.length > 12 ? ` and ${bare.length - 12} more` : ''}.</p>` : ''}`)}

@@ -312,8 +312,8 @@
       const d = db.ended[dayKey(o.id, w)];
       return `<div class="person ${d ? 'done' : ''}"><span class="avatar" title="${esc(w)}: ${d ? 'day ended' : 'day not ended'}"><i>${esc(w[0])}</i></span>${esc(w)}</div>`;
     };
-    const n = o.team.filter((w) => db.ended[dayKey(o.id, w.name)]).length;
-    return `<section class="card team"><div class="who">${badge(o)}<div>${esc(o.name)}<div class="mute">${o.team.length ? `${n} of ${o.team.length} ended their day` : 'Nobody on the team yet'}</div></div></div><div class="people">${o.team.map(person).join('')}</div></section>`;
+    const reps = o.team.filter((w) => w.role !== 'admin'), n = reps.filter((w) => db.ended[dayKey(o.id, w.name)]).length;
+    return `<section class="card team"><div class="who">${badge(o)}<div>${esc(o.name)}<div class="mute">${reps.length ? `${n} of ${reps.length} ended their day` : 'Nobody on the team yet'}</div></div></div><div class="people">${reps.map(person).join('')}</div></section>`;
   }
   function tick() {
     const c = $('.clock'); if (!c) return;

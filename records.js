@@ -58,7 +58,7 @@ function claim(b, call, name, how) {
 const setterOf = (b, u) => { const p = rep(b.team, u); return p?.role === 'setter' ? p.name : ''; };
 const fresh = (b, id, o) => ({ id, offer: b.offer, prospect: '', email: '', phone: '', date: '', time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: '', ...o });
 const typeOf = (b, c) => ([...b.calls.values()].some((x) => x.id !== c.id && same(x, c) && took(x) && starts(x) < starts(c)) ? 'second' : 'first');
-const closerOf = (b, who) => { const p = rep(b.team, who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
+const closerOf = (b, who) => { const p = rep(b.team.filter((x) => x.role !== 'admin'), who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
 // Two bookings by one person: the same email, or the same phone when one of them has no email.
 const person = (a, b) => (low(a.email) && low(b.email) ? low(a.email) === low(b.email) : same(a, b));
 // Someone who books again has moved their call, unless the first one took place: then it is a 2nd call.
