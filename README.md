@@ -26,7 +26,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 - Show rates use logged calls only, and leave out cancelled and rescheduled ones.
 - Cash collected does not subtract refunds, except in Client Tracker.
 - Once a client has a payment service connected, its payments are that client's cash, units and revenue. Cash typed by hand is kept but not counted.
-- A unit is a person's first payment to that client. Anything they pay later is extra cash. AOV is everything the new customers in the period have paid so far, divided by how many there are.
+- A unit is a person's first payment to that client. Anything they pay later is extra cash. AOV is cash per new sale: the first payments in the period, divided by how many there are. Later payments never change it.
 - People are matched to calls by email, then phone. Anyone left over is listed on Integrations to match by hand.
 - Close rates count calls logged as Closed, not payments.
 
@@ -38,7 +38,8 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - GoHighLevel or Close: leads, whether each was called, and the setter scorecard. A conversation is an answered call of two minutes or more. A new-lead dial is to someone who came in that day. GoHighLevel calls count as answered from 30 seconds, because it marks voicemail as completed.
 - Today turns a booked call red, with Unconfirmed ticked, until its handoff has been sent (to Discord or Slack, or copied) or someone ticks a Handoff box or unticks Unconfirmed. The portal can post to Discord but not read it, so a handoff typed straight into Discord needs the tick.
 - Today lists leads from the last 24 hours that nobody has called, from qualified countries only (by phone code; Edit countries changes them per client). A dial in the CRM clears one by itself, or press Mark as called. Open in CRM goes to the person's page there.
-- Daily Huddles fills in each rep's day, KPIs, feedback and tomorrow's calls from the portal's own numbers. KPIs come from Edit KPIs, or the weekly Scorecards targets over seven days, and a commitment made in a huddle replaces them for the next one. Typed text replaces the automatic text; emptying the box brings it back.
+- Scorecards shows one card per setter and one for the team, for today, the past 3, 7, 30 or 90 days, or chosen dates. Show rate is shown calls ÷ calls with an outcome, close rate is units closed ÷ shown calls. Calls with no setter count for the team only. With no CRM connected, dials are typed in with Add dials.
+- Daily Huddles fills in each rep's day, KPIs, feedback and tomorrow's calls from the portal's own numbers. KPIs come from Edit KPIs, and a commitment made in a huddle replaces them for the next one. Typed text replaces the automatic text; emptying the box brings it back.
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
 - No-shows: with a calendar connected, a booked call with no Fathom recording three hours after it started is marked No-Show, and so is one whose recording has fewer than 40 words. It is left blank if none of that closer's recordings reach the portal, if the calendar hasn't been read since the call began, or if an unmatched recording of theirs is within 90 minutes. A late recording, a cancellation or a new time undoes it, and a person's change is kept.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.

@@ -451,3 +451,5 @@ select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,butto
 .tag.ok{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}.tag.bad{border-color:var(--red-line);background:var(--red-bg);color:var(--red)}
 @media(max-width:700px){.quad,.teamkpi{grid-template-columns:1fr}}
 .pad>.scroll:has(.hud){padding:0}.hud td:last-child,.hud th:last-child{padding-right:0}
+.tally{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,1.4fr) minmax(0,1fr);gap:18px 16px;margin-top:18px}.tally p{font-size:12.5px;color:var(--mute);white-space:nowrap}.tally b{display:block;margin-top:5px;font-size:25px;font-weight:600;letter-spacing:-.03em}.seg.wrap{flex-wrap:wrap}
+@media(max-width:1250px){.tally{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:640px){.tally{grid-template-columns:repeat(2,minmax(0,1fr))}}

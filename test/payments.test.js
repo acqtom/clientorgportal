@@ -9,14 +9,14 @@ test('payments become cash, units and AOV', () => {
   const calls = [call({ id: 'a', email: 'Ana@x.co' }), call({ id: 'b', email: 'bo@x.co', outcome: 'No Close', revenue: 0, payments: [] })];
   const pays = [pay('2', '2026-12-20', 500, 'ana@x.co'), pay('1', '2026-12-06', 1000, 'ana@x.co'), pay('3', '2026-12-07', 200, 'other@x.co'), pay('4', '2026-12-08', 50, 'z@x.co', { currency: 'EUR' }), { id: 'r', of: '1', source: 'stripe', date: '2026-12-21', at: 1, refund: 100 }];
   const r = C.live(calls, pays), s = C.stats(r.calls, '2026-12-01', '2026-12-31');
-  assert.deepEqual([s.cash, s.deals, s.worth, s.revenue, s.refunds, s.newCash, s.remainder], [1700, 2, 1700, 3200, 100, 1200, 500]);
+  assert.deepEqual([s.cash, s.deals, s.worth, s.revenue, s.refunds, s.newCash, s.remainder], [1700, 2, 1200, 3200, 100, 1200, 500]);
   assert.equal(s.closes, 1); assert.equal(s.closeRate, 0.5); assert.deepEqual(r.other, { EUR: 1 });
   assert.deepEqual(r.unmatched.map((x) => [x.key, x.total]), [['other@x.co', 200]]);
   assert.equal(C.stats(r.calls.filter((c) => c.closer === 'Ben'), '2026-12-01', '2026-12-31').cash, 1500);
   assert.equal(C.buckets(r.calls, '2026-12-01', '2026-12-31', 'Weekly').reduce((n, b) => n + b.revenue, 0), 3200);
   const late = C.stats(r.calls, '2026-12-15', '2026-12-31'); assert.deepEqual([late.cash, late.deals], [500, 0]); // paying again is cash, not a unit
   const same = C.live(calls, pays, { 'other@x.co': 'a' }), t = C.stats(same.calls, '2026-12-01', '2026-12-31'); // one person, two emails
-  assert.deepEqual([t.cash, t.deals, t.worth, same.unmatched.length], [1700, 1, 1700, 0]);
+  assert.deepEqual([t.cash, t.deals, t.worth, same.unmatched.length], [1700, 1, 1000, 0]);
   const none = C.live(calls, pays, { 'other@x.co': 'none' }); assert.equal(none.unmatched.length, 0); assert.equal(C.stats(none.calls, '2026-12-01', '2026-12-31').deals, 2);
   const phone = C.live([call({ id: 'a', email: '', phone: '+1 (305) 555-0100' })], [pay('1', '2026-12-06', 10, 'new@x.co', { phone: '3055550100' })]); assert.equal(phone.unmatched.length, 0);
 });

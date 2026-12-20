@@ -1,79 +1,12 @@
-// Scorecard and funnel metric definitions. Pure, so it can be tested in Node.
+// Funnel metric definitions, and how rep numbers are added up. Pure, so it can be tested in Node.
 // fmt: n = count, $ = money, % = percent (already x100), x = multiple. dir: 1 = higher is better, -1 = lower is better.
 (function (root) {
   const per = (a, b) => (a == null || !b ? null : a / b);
   const pc = (a, b) => (a == null || !b ? null : a / b * 100);
 
-  // ---------- rep scorecards ----------
-  // manual metrics are typed in daily. The rest is f(stats, manual, commission rate).
-  const m = (k, label, fmt, dir, f, top) => ({ k, label, fmt, dir, f, top: !!top, manual: !f });
+  // What a setter does each day, from the CRM or typed in.
+  const ENTRIES = ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'];
   const dials = (e) => (e.newDials == null && e.outDials == null ? null : (e.newDials || 0) + (e.outDials || 0));
-  const SETTER = [
-    m('conversations', 'Conversations had', 'n', 1, null, true),
-    m('bookings', 'Bookings / triages', 'n', 1, null, true),
-    m('fastPct', 'Leads called within 5 min (%)', '%', 1, (s, e) => pc(e.fast, e.leads), true),
-    m('showRate', 'Show rate', '%', 1, (s) => pc(s.firstShown, s.firstDone), true),
-    m('qualRate', 'Qualified rate', '%', 1, (s) => pc(s.shown - s.dq, s.shown), true),
-    m('leads', 'Leads received', 'n', 1),
-    m('newDials', 'New lead dials', 'n', 1),
-    m('outDials', 'Outbound dials', 'n', 1),
-    m('answered', 'Prospects who answered', 'n', 1),
-    m('fast', 'Leads called within 5 min', 'n', 1),
-    m('firstBooked', 'First calls booked', 'n', 1, (s) => s.firstBooked),
-    m('scheduled', 'Calls scheduled', 'n', 1, (s) => s.scheduled),
-    m('first', 'First calls scheduled', 'n', 1, (s) => s.first),
-    m('firstShown', 'First calls shown', 'n', 1, (s) => s.firstShown),
-    m('noShow', 'No-shows', 'n', -1, (s) => s.noShow),
-    m('rescheduled', 'Reschedules', 'n', -1, (s) => s.rescheduled),
-    m('shown', 'Showed up to the closing call', 'n', 1, (s) => s.shown),
-    m('qualified', 'Qualified', 'n', 1, (s) => s.shown - s.dq),
-    m('deals', 'Bookings closed by the closer', 'n', 1, (s) => s.deals),
-    m('cash', 'Cash collected from bookings', '$', 1, (s) => s.cash),
-    m('refunds', 'Refunds', '$', -1, (s) => s.refunds),
-    m('dq', 'Disqualified', 'n', -1, (s) => s.dq),
-    m('pickup', 'Pickup rate', '%', 1, (s, e) => pc(e.answered, dials(e))),
-    m('bookRate', 'Booking rate', '%', 1, (s, e) => pc(s.firstBooked, e.answered)),
-    m('cashDial', 'Cash per dial', '$', 1, (s, e) => per(s.cash, dials(e))),
-    m('commission', 'Estimated commission', '$', 1, (s, e, rate) => s.cash * rate / 100),
-  ];
-  const CLOSER = [
-    m('cash', 'Cash collected', '$', 1, (s) => s.cash, true),
-    m('refunds', 'Refunds / cancellations', '$', -1, (s) => s.refunds, true),
-    m('showRate', 'Show rate', '%', 1, (s) => pc(s.firstShown, s.firstDone), true),
-    m('closeRate', 'Close rate on pitched', '%', 1, (s) => pc(s.closes, s.pitched), true),
-    m('cashShown', 'Cash per call shown', '$', 1, (s) => per(s.cash, s.shown), true),
-    m('pitched', 'Offers made', 'n', 1, (s) => s.pitched),
-    m('booked', 'Calls booked', 'n', 1, (s) => s.booked),
-    m('scheduled', 'Calls scheduled', 'n', 1, (s) => s.scheduled),
-    m('first', 'First calls scheduled', 'n', 1, (s) => s.first),
-    m('firstShown', 'First calls shown', 'n', 1, (s) => s.firstShown),
-    m('second', '2nd calls scheduled', 'n', 1, (s) => s.second),
-    m('secondShown', '2nd calls shown', 'n', 1, (s) => s.secondShown),
-    m('shown', 'Calls shown', 'n', 1, (s) => s.shown),
-    m('noShow', 'No-shows', 'n', -1, (s) => s.noShow),
-    m('cancelled', 'Cancels', 'n', -1, (s) => s.cancelled),
-    m('rescheduled', 'Reschedules', 'n', -1, (s) => s.rescheduled),
-    m('secondBooked', 'Second calls booked', 'n', 1, (s) => s.secondBooked),
-    m('deals', 'Closed', 'n', 1, (s) => s.deals),
-    m('closedFirst', 'Closed on first call', 'n', 1, (s) => s.closedFirst),
-    m('depositDeals', 'Deposits taken', 'n', 1, (s) => s.depositDeals),
-    m('fullDeals', 'Paid in full deals', 'n', 1, (s) => s.fullDeals),
-    m('planDeals', 'Payment plan deals', 'n', 1, (s) => s.planDeals),
-    m('dq', 'Disqualified', 'n', -1, (s) => s.dq),
-    m('revenue', 'Revenue contracted', '$', 1, (s) => s.revenue),
-    m('offerRate', 'Offer rate', '%', 1, (s) => pc(s.pitched, s.shown)),
-    m('oneCall', 'One-call close rate', '%', 1, (s) => pc(s.closedFirst, s.firstShown)),
-    m('twoCall', 'Two-call close rate', '%', 1, (s) => pc(s.closedSecond, s.secondShown)),
-    m('secondBook', '2nd call booking rate', '%', 1, (s) => pc(s.secondBooked, s.firstShown)),
-    m('secondShow', '2nd call show rate', '%', 1, (s) => pc(s.secondShown, s.secondDone)),
-    m('firstShare', 'First-call close %', '%', 1, (s) => pc(s.closedFirst, s.closes)),
-    m('aov', 'Average deal size', '$', 1, (s) => per(s.revenue, s.deals)),
-    m('commission', 'Estimated commission', '$', 1, (s, e, rate) => s.cash * rate / 100),
-  ];
-  const TARGETS = { setter: { showRate: 60 }, closer: { showRate: 60, oneCall: 25, twoCall: 40, secondBook: 65, secondShow: 80 } };
-  const repValue = (x, s, e, rate) => (x.manual ? e[x.k] ?? null : x.f(s, e, rate));
-  // Rates and per-unit averages hold at any length of time; only totals scale up to a month.
-  const isTotal = (x) => x.fmt !== '%' && !['cashDial', 'cashShown', 'aov'].includes(x.k);
 
   // ---------- funnel ----------
   // manual: 'sum' adds the days up, 'avg' averages them. band: [good from, on target at]. den: what a rate is a share of.
@@ -170,6 +103,6 @@
   // What you keep after fees, turned into the price to charge, rounded up to the next $50.
   const charge = (keep, feePct, flat = 0.3) => Math.ceil((keep + (feePct ? flat : 0)) / (1 - feePct / 100) / 50 - 1e-9) * 50;
 
-  const api = { SETTER, CLOSER, TARGETS, FUNNEL, repValue, isTotal, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
+  const api = { ENTRIES, dials, FUNNEL, funnelValues, score, charge, per, pc };
   if (typeof module !== 'undefined') module.exports = api; else root.Metrics = api;
 })(globalThis);

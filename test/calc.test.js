@@ -60,11 +60,6 @@ test('stats count calls, bookings and cash on their own dates', () => {
   for (const u of ['Daily', 'Weekly', 'Monthly']) assert.equal(C.buckets(calls, '2026-11-15', '2026-12-31', u).reduce((n, x) => n + x.cash, 0), 1000);
   assert.equal(C.monday('2026-12-18'), '2026-12-14'); assert.equal(C.monday('2026-12-20'), '2026-12-14');
 });
-test('scorecard rates match the reference portal', () => {
-  const e = { leads: 13, newDials: 24, outDials: 22, answered: 36, fast: 1 }, s = C.stats([], '2026-12-14', '2026-12-20');
-  const get = (k) => M.repValue(M.SETTER.find((x) => x.k === k), s, e, 10);
-  near(get('fastPct'), 7.69); near(get('pickup'), 78.26); assert.equal(get('bookRate'), 0); near(10 * M.WEEKS, 43.33);
-});
 test('payment link prices match the reference portal', () => {
   const full = { 1000: 1050, 1500: 1550, 2000: 2100, 2500: 2600, 3000: 3100, 3500: 3600, 4000: 4150, 4500: 4650, 5000: 5150, 5500: 5700, 6000: 6200 };
   const clarity = { 1000: 1400, 1500: 2100, 2000: 2800, 2500: 3500, 3000: 4150, 3500: 4850, 4000: 5550, 4500: 6250, 5000: 6950, 5500: 7650, 6000: 8300 };

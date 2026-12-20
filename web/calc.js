@@ -86,11 +86,11 @@
     };
   }
 
-  const gross = (c) => c.payments.reduce((n, p) => n + (p.kind === 'refund' ? 0 : p.amount), 0);
+  const upfront = (c) => c.payments.reduce((n, p) => n + (['new', 'deposit'].includes(p.kind) ? p.amount : 0), 0);
 
   // For a client with a payment processor connected: the processor's payments replace cash typed by hand.
   // A person is one unit however many times they pay, dated on their first payment. Their first payment carries
-  // worth (everything they have paid) and value (the deal value on their closed call, if that is more).
+  // worth (that first payment: what a new sale brought in, so later payments never change AOV) and value (the deal value on their closed call, if that is more).
   // links: who paid -> the id of the call they belong to, or 'none', for people who paid with a different email.
   const phoneKey = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 7 ? 'tel:' + d.slice(-10) : ''; };
   const payer = (p) => String(p.email || '').trim().toLowerCase() || phoneKey(p.phone) || (p.who ? `${p.source}:${p.who}` : p.id);
@@ -112,7 +112,7 @@
       const first = x.paid[0], total = x.paid.reduce((n, p) => n + p.amount, 0);
       const took = (x.own || []).filter((c) => !['Cancelled', 'Rescheduled'].includes(c.outcome)), won = took.filter((c) => c.outcome === 'Closed'), from = won.length ? won : took.length ? took : x.own || [];
       const call = from.filter((c) => c.date <= first.date).at(-1) || from[0];
-      const list = x.paid.map((p, i) => ({ date: p.date, amount: p.amount, source: p.source, kind: i ? 'remainder' : call?.plan === 'deposit' ? 'deposit' : 'new', ...(i ? {} : { worth: total, value: Math.max(total, won.reduce((n, c) => n + c.revenue, 0)) }) }));
+      const list = x.paid.map((p, i) => ({ date: p.date, amount: p.amount, source: p.source, kind: i ? 'remainder' : call?.plan === 'deposit' ? 'deposit' : 'new', ...(i ? {} : { worth: p.amount, value: Math.max(total, won.reduce((n, c) => n + c.revenue, 0)) }) }));
       for (const p of x.paid) for (const r of refunds.get(p.id) || []) list.push({ date: r.date, amount: r.refund, source: r.source, kind: 'refund' });
       if (call) extra.set(call.id, [...(extra.get(call.id) || []), ...list]); else loose.push(...list);
       if (!call && links[x.key] !== 'none') unmatched.push({ key: x.key, name: first.name, email: first.email, total, date: x.paid.at(-1).date });
@@ -154,7 +154,7 @@
       if (c.outcome === '2nd Call' && nth === 'first') t.secondBooked++;
       if (c.outcome === 'Closed') {
         t.closes++;
-        if (!c.live) { t.deals++; t.worth += gross(c); t.revenue += c.revenue; }
+        if (!c.live) { t.deals++; t.worth += upfront(c); t.revenue += c.revenue; }
         t[nth === 'first' ? 'closedFirst' : 'closedSecond']++;
         t[{ deposit: 'depositDeals', plan: 'planDeals' }[c.plan] || 'fullDeals']++;
       }

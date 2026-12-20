@@ -1,4 +1,4 @@
-// Scorecards and Funnel metrics. Both show one Monday-to-Sunday week at a time.
+// Scorecards and Funnel metrics.
 (function () {
   const A = window.App, C = window.Calc, M = window.Metrics;
   const { $, esc, num, usdShort, pct, money, today, day, icon, db, put, callsFor, options, openDialog, lineChart, render, clientPages, ACT, CHANGE, FORMS } = A;
@@ -25,80 +25,53 @@
   CHANGE.entry = (v, d) => saveEntry(d.store, d.key, v);
   const cell = (store, key, label, d) => { const v = db[store][key]; return `<input class="cell num" inputmode="decimal" data-change="entry" data-store="${store}" data-key="${esc(key)}" value="${v ?? ''}" aria-label="${esc(label)}, ${dayName(d)}" ${d > today() ? 'disabled' : ''}>`; };
 
-  // Typed scorecard numbers, added up over some people and days.
+  // Daily rep numbers, from the CRM or typed in, added up over some people and days.
   function typed(id, who, days) {
     const out = {};
-    for (const { k } of M.SETTER.filter((x) => x.manual)) for (const p of who) for (const d of days) { const v = db.entries[`${id}|${p}|${d}|${k}`]; if (v != null) out[k] = (out[k] || 0) + v; }
+    for (const k of M.ENTRIES) for (const p of who) for (const d of days) { const v = db.entries[`${id}|${p}|${d}|${k}`]; if (v != null) out[k] = (out[k] || 0) + v; }
     return out;
   }
 
   // ---------- scorecards ----------
-  let role = 'setter', rep = '', longer = ''; // longer: a period below, or '' for one week with a box per day
-  const PERIODS = {
-    'Last 4 weeks': (o, t) => C.addDays(C.monday(t), -21),
-    'Last 3 months': (o, t) => C.addDays(C.addMonths(t, -3), 1),
-    'All time': (o, t) => [...callsFor(o.id).flatMap((c) => [c.date, c.bookedOn, ...c.payments.map((p) => p.date)]), ...Object.keys(db.entries).filter((k) => k.startsWith(o.id + '|')).map((k) => k.split('|')[2])].filter(Boolean).reduce((a, d) => (d < a ? d : a), t),
-  };
-  // Splits a period at each Monday, or at each month once there are too many weeks to read.
-  function columns(from, to) {
-    const cut = (next) => { const out = []; for (let a = from; a <= to; a = next(a)) { const z = C.addDays(next(a), -1); out.push([a, z < to ? z : to]); } return out; };
-    const weeks = cut((a) => C.addDays(C.monday(a), 7));
-    return weeks.length <= 14 ? weeks : cut((a) => C.addMonths(a.slice(0, 8) + '01', 1));
-  }
-  const cardTools = (from, to) => {
-    const now = C.monday(today()), past = !longer && start() !== now;
-    return `<div class="tools">${longer ? '' : `<button class="arrow" data-act="week" data-n="-7" aria-label="Previous week">${icon('left')}</button>`}<select class="pill chip" data-change="period" aria-label="Period">${past ? '<option selected>Past week</option>' : ''}${options(['This week', ...Object.keys(PERIODS)], longer || (past ? '' : 'This week'))}</select><span class="pill chip num">${icon('cal')}<em>${day(from)} – ${day(to)}, ${to.slice(0, 4)}</em></span>${longer ? '' : `<button class="arrow" data-act="week" data-n="7" aria-label="Next week" ${start() >= now ? 'disabled' : ''}>${icon('right')}</button>`}</div>`;
-  };
-  CHANGE.period = (v) => { if (v === 'Past week') return; longer = PERIODS[v] ? v : ''; week = null; render(); };
+  const PERIODS = [['Today', 1], ['Past 3 days', 3], ['Past 7 days', 7], ['Past 30 days', 30], ['Past 90 days', 90]];
+  let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {
-    const t = today(), from = longer ? PERIODS[longer](o, t) : start(), to = longer ? t : C.addDays(from, 6), length = C.span(from, to), days = Array.from({ length }, (_, i) => C.addDays(from, i));
-    const cols = longer ? columns(from, to) : days.map((d) => [d, d]), all = callsFor(o.id), team = C.stats(all, from, to), period = longer ? longer.toLowerCase() : start() === C.monday(t) ? 'this week' : 'that week';
-    const board = (r) => {
-      const list = names(o, r).map((p) => [p, C.stats(all.filter((c) => c[r] === p), from, to).cash]).sort((a, b) => b[1] - a[1]), top = Math.max(1, ...list.map((x) => x[1]));
-      return `<section class="card pad"><div class="row"><h2 class="blue">${r === 'setter' ? 'Setter' : 'Closer'} leaderboard</h2><span class="mute">Cash collected</span></div>${list.map(([p, n], i) => `<div class="leader">${i || !n ? `<span class="place mute">${i + 1}</span>` : `<span class="place cup" title="First place">${icon('cup')}</span>`}<div>${esc(p)}<div class="track thin ${r}"><i style="width:${n / top * 100}%"></i></div></div><b class="num">${usdShort(n)}</b></div>`).join('') || '<p class="mute">Nobody in this seat yet.</p>'}</section>`;
-    };
-    const list = names(o, role); if (!list.includes(rep)) rep = list[0] || '';
-    const person = o.team.find((p) => p.name === rep), mine = all.filter((c) => c[role] === rep), defs = M[role.toUpperCase()], targets = { ...M.TARGETS[role], ...cfg(o.id).targets[role] };
-    const seen = new Map(), between = (a, z) => Array.from({ length: C.span(a, z) }, (_, i) => C.addDays(a, i));
-    const value = (x, a, z) => { const k = a + z; if (!seen.has(k)) seen.set(k, [C.stats(mine, a, z), typed(o.id, [rep], between(a, z))]); return M.repValue(x, ...seen.get(k), person?.rate || 0); };
-    const row = (x) => {
-      const each = cols.map(([a, z]) => value(x, a, z)), total = value(x, from, to), used = days.filter((d) => value(x, d, d)).length, goal = targets[x.k], sums = M.isTotal(x), weekly = sums && total != null ? total * 7 / length : total;
-      const good = (n, aim) => (n == null ? '' : aim != null ? ((n - aim) * x.dir >= 0 ? 'pos' : 'neg') : (n > 0) === (x.dir > 0) ? 'pos' : 'neg'), tone = (n) => (n == null ? '' : goal != null ? good(weekly, goal) : good(n));
-      // Targets are per week, so a longer or shorter column is held to its share. One day is never held to a weekly total.
-      const aim = ([a, z]) => (goal == null || !sums ? goal : longer ? goal * C.span(a, z) / 7 : null);
-      const pace = [sums && total ? total / (used || 1) : total, weekly, sums && total != null ? weekly * M.WEEKS : total];
-      const share = goal && weekly != null ? weekly / goal * 100 : null;
-      return `<tr class="${x.top ? 'key' : ''}"><td>${x.label}</td><td class="c">${goal != null ? `<b class="blue">${show(goal, x.fmt)}</b>` : `<span class="mute" title="${x.dir > 0 ? 'Higher' : 'Lower'} is better">${x.dir > 0 ? '↑' : '↓'}</span>`}</td>
-        ${cols.map((c, i) => (x.manual && !longer ? `<td class="c num ${c[0] === t ? 'now' : ''}">${cell('entries', `${o.id}|${rep}|${c[0]}|${x.k}`, x.label, c[0])}</td>` : each[i] || (longer && each[i] === 0) ? `<td class="c num ${good(each[i], aim(c))}">${show(each[i], x.fmt)}</td>` : '<td class="c mute">—</td>')).join('')}
-        ${pace.map((n) => `<td class="num ${tone(n)}">${show(n, x.fmt)}</td>`).join('')}<td class="num"><i class="dot ${share == null ? 'grey' : (x.dir > 0 ? share >= 100 : share <= 100) ? 'green' : share >= 80 && x.dir > 0 ? 'blue' : 'red'}"></i>${share == null ? '—' : Math.round(share) + '%'}</td></tr>`;
-    };
-    const small = (l, v) => `<div><p class="mute">${l}</p><b class="num">${v}</b></div>`;
-    page(`<h1 class="title">Scorecards</h1><div class="bar">${cardTools(from, to)}</div><div class="halves mb">${board('setter')}${board('closer')}</div>
-      <section class="card pad mb"><h2 class="over">Team ${period}</h2><div class="strip">${small('Cash collected', usdShort(team.cash))}${small('Cash per sale (AOV)', show(M.per(team.cash, team.deals), '$'))}${small('Close rate', pct(team.closeRate))}${small('Show rate', pct(team.showRate))}${small('First calls shown', team.firstShown)}${small('Closed', team.deals)}</div></section>
-      <div class="row head bar"><div class="tools"><div class="seg">${['setter', 'closer'].map((r) => `<button data-act="role" data-k="${r}" aria-pressed="${r === role}">${r === 'setter' ? 'Setters' : 'Closers'}</button>`).join('')}</div>${list.map((p) => `<button class="pill ${p === rep ? 'main' : 'line'}" data-act="rep" data-k="${esc(p)}" aria-pressed="${p === rep}">${esc(p)}</button>`).join('')}</div><button class="pill line" data-act="targets" data-offer="${o.id}">Edit targets</button></div>
-      ${rep ? `<section class="card scroll mb"><table class="score"><thead><tr><th>Metric</th><th class="c kpi">${icon('target')}KPI</th>${cols.map(([a]) => `<th class="c ${a === t && !longer ? 'now' : ''}">${longer ? day(a) : dayName(a)}</th>`).join('')}<th>Daily pace</th><th>Weekly pace</th><th>Monthly pace</th><th>Target %</th></tr></thead><tbody>${defs.filter((x) => x.top).map(row).join('')}<tr><td colspan="${cols.length + 6}" class="split">Everything else</td></tr>${defs.filter((x) => !x.top).map(row).join('')}</tbody></table></section>` : `<p class="empty">No ${role}s yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
-      ${longer && rep ? `<p class="mute mb">Targets are per week. To type in daily numbers, switch to This week.</p>` : ''}
-      <details class="card pad"><summary class="blue">Turn a cash goal into targets</summary><form class="form goal" data-form="goal" data-offer="${o.id}"><label>Monthly cash goal per closer ($)<input name="goal" inputmode="decimal" placeholder="50,000"></label><label>Cash per sale ($)<input name="per" inputmode="decimal" placeholder="2,000"></label><label>Close rate on calls shown (%)<input name="close" inputmode="decimal" placeholder="25"></label><label>Show rate (%)<input name="show" inputmode="decimal" placeholder="60"></label><p class="wide mute">This sets each closer’s weekly targets for cash, deals, calls shown and calls scheduled.</p><button class="pill main">Set weekly targets</button></form></details>`);
+    const t = today(), [from, to] = custom || [C.addDays(t, 1 - PERIODS.find(([l]) => l === period)[1]), t], days = Array.from({ length: C.span(from, to) }, (_, i) => C.addDays(from, i));
+    const all = callsFor(o.id), setters = o.team.filter((p) => p.role === 'setter'), crm = A.links().some((l) => l.offer === o.id && ['ghl', 'close'].includes(l.service));
+    const count = (n) => (n == null ? (crm ? '0' : '—') : num(n)), item = ([label, v, hint]) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
+    const numbers = (s, e, commission) => [
+      ['Dials', count(M.dials(e)), 'Calls made from the CRM'],
+      ['Connections', count(e.answered), 'People who answered'],
+      ['Booked calls', num(s.booked), 'Calls booked in this period'],
+      ['Shown calls', num(s.shown), 'Calls in this period where the prospect showed'],
+      ['Show rate', show(M.pc(s.shown, s.shown + s.noShow), '%'), 'Shown calls ÷ calls with an outcome. Cancelled and moved calls don’t count'],
+      ['Units closed', num(s.closes), 'Calls in this period that closed'],
+      ['Commission', commission == null ? '—' : usdShort(Math.round(commission)), commission == null ? 'Set their commission % on the Team page' : 'Their % of the cash collected from their calls'],
+    ];
+    const cards = setters.map((p) => { const s = C.stats(all.filter((c) => c.setter === p.name), from, to); return { p, s, e: typed(o.id, [p.name], days), commission: p.rate ? s.cash * p.rate / 100 : null }; });
+    const team = C.stats(all, from, to), paid = cards.filter((x) => x.commission != null), open = C.stats(all.filter((c) => !c.setter), from, to).booked;
+    const total = numbers(team, typed(o.id, setters.map((p) => p.name), days), paid.length ? paid.reduce((n, x) => n + x.commission, 0) : null); total[6][2] = 'All setters added up';
+    total.splice(6, 0, ['Close rate', show(M.pc(team.closes, team.shown), '%'), 'Units closed ÷ shown calls'], ['Cash / new sale', team.deals ? show(team.worth / team.deals, '$') : '—', 'AOV: first payments ÷ new sales. Later payments from the same person don’t count']);
+    page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
+      ${cards.map(({ p, s, e, commission }) => `<section class="card pad mb"><div class="row"><h2>${esc(p.name)}</h2>${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}</div><div class="tally">${numbers(s, e, commission).map(item).join('')}</div></section>`).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
+      <section class="card pad mb"><h2 class="blue">Overall team</h2><div class="tally">${total.map(item).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>`);
   };
-  ACT.role = (d) => { role = d.k; rep = ''; render(); };
-  ACT.rep = (d) => { rep = d.k; render(); };
-  ACT.targets = (d) => {
-    const defs = M[role.toUpperCase()], saved = { ...M.TARGETS[role], ...cfg(d.offer).targets[role] };
-    openDialog(`${role === 'setter' ? 'Setter' : 'Closer'} targets`, `<p class="mute wide">Totals are per week. Leave a box empty for no target.</p>${defs.map((x) => `<label>${x.label}${x.fmt === 'n' || x.label.includes('%') ? '' : ` (${x.fmt})`}<input name="${x.k}" inputmode="decimal" value="${saved[x.k] ?? ''}"></label>`).join('')}`, (f) => {
-      const next = {};
-      for (const x of defs) { const v = f.get(x.k).trim(), n = amount(v); if (v && n == null) return `${x.label}: enter a number of 0 or more.`; next[x.k] = v ? n : null; }
-      if (!setCfg(d.offer, { targets: { ...cfg(d.offer).targets, [role]: next } })) return 'Not saved.';
-    });
-  };
-  FORMS.goal = (f, d) => {
-    const [goal, each, close, shows] = ['goal', 'per', 'close', 'show'].map((k) => amount(f.get(k)));
-    if (![goal, each, close, shows].every((n) => n > 0) || close > 100 || shows > 100) return alert('Fill in all four boxes. The rates must be between 0 and 100.');
-    const cash = goal / M.WEEKS, deals = cash / each, shown = deals / close * 100, all = cfg(d.offer).targets, up = Math.ceil;
-    const set = { cash: up(cash), deals: up(deals), shown: up(shown), scheduled: up(shown / shows * 100) };
-    if (!setCfg(d.offer, { targets: { ...all, closer: { ...all.closer, ...set } } })) return;
-    role = 'closer'; rep = ''; render();
-    alert(`Weekly targets set for each closer: ${usdShort(set.cash)} cash, ${set.deals} deals, ${set.shown} calls shown and ${set.scheduled} calls scheduled.`);
-  };
+  ACT.period = (d) => { period = d.k; custom = null; render(); };
+  ACT.customdates = (d) => openDialog('Choose dates', `<label>From<input type="date" name="from" value="${d.from}" max="${today()}" required></label><label>To<input type="date" name="to" value="${d.to}" max="${today()}" required></label>`, (f) => {
+    const from = f.get('from'), to = f.get('to');
+    if (!from || !to || from > to) return 'The first date has to be before the last one.';
+    if (to > today()) return 'Pick dates up to today.';
+    if (C.span(from, to) > 1830) return 'Pick a range of five years or less.';
+    custom = [from, to];
+  });
+  // For clients with no CRM connected.
+  ACT.dials = (d) => openDialog(`Dials for ${d.k}`, `<label class="wide">Date<input type="date" name="date" value="${today()}" max="${today()}" required></label><label>Dials<input name="dials" inputmode="numeric"></label><label>Connections<input name="answered" inputmode="numeric"></label><p class="mute wide">This replaces that day’s numbers. Connect GoHighLevel or Close on Integrations to fill these in by themselves.</p>`, (f) => {
+    const date = f.get('date'), n = amount(f.get('dials')), a = amount(f.get('answered')), next = { ...db.entries }, key = (k) => `${d.offer}|${d.k}|${date}|${k}`;
+    if (!date || date > today()) return 'Pick a date up to today.';
+    if (n == null || a == null) return 'Enter both numbers. Use 0 for none.';
+    if (a > n) return 'Connections can’t be more than dials.';
+    next[key('newDials')] = n; next[key('answered')] = a; delete next[key('outDials')]; put('entries', next);
+  });
 
   // ---------- funnel metrics ----------
   const SCORES = { at: ['At target', 'green'], good: ['Good', 'blue'], watch: ['Watch', 'amber'], work: ['Work this', 'red'], low: ['Low sample', 'grey'], none: ['Not scored', 'dark'] };

@@ -27,7 +27,7 @@
   const who = (o, d, f, p, label, auto = '') => { const v = read(o, d, f)?.[p] ?? auto; return `<select class="in" ${at(o, d, f, p)} data-auto="${esc(auto)}" aria-label="${esc(label)}">${auto ? '' : '<option value="">Rep</option>'}${options([...new Set([...o.team.map((x) => x.name), v].filter(Boolean))], v)}</select>`; };
 
   // ---------- KPIs ----------
-  // A day's KPIs, until someone sets their own: the weekly Scorecards targets, shared over seven days.
+  // A day's KPIs, until someone sets their own: any weekly targets saved earlier, shared over seven days.
   function base(o, role) {
     const own = cfg(o.id).daily?.[role]; if (own) return own;
     if (role === 'team') return { showRate: 60, closeRate: 25 };
