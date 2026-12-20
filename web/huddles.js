@@ -2,7 +2,7 @@
 (function () {
   const A = window.App, C = window.Calc, H = window.Huddle;
   const { $, esc, usdShort, today, day, longDay, icon, db, put, callsFor, options, openDialog, render, clientPages, ACT, CHANGE } = A;
-  const { page, cfg, setCfg, amount, handed, clock, byTime } = window.Client;
+  const { page, cfg, setCfg, amount, handed, clock, byTime, goalsFor } = window.Client;
   const show = H.show, REASONS = ['Who', 'What', 'When', 'Why', 'Want'], LOOK = 7; // commitments carry over a weekend or a missed huddle, for up to a week
   const COMMIT = { setter: [['dials', 'Dials'], ['booked', 'Booked calls'], ['shown', 'Showed calls']], closer: [['shown', 'Showed calls'], ['closes', 'Closed calls'], ['cash', 'Cash ($)']] };
   let shown = null; // a day, or null for today
@@ -35,10 +35,16 @@
     const all = role === 'setter' ? { dials: a(dials), connect: w.pickup, booked: a(w.bookings), showRate: w.showRate ?? 60 } : { scheduled: a(w.scheduled), shown: a(w.shown), showRate: w.showRate ?? 60, closes: a(w.deals), cash: a(w.cash) };
     return Object.fromEntries(Object.entries(all).filter(([, v]) => v != null));
   }
+  // One person's KPIs. A setter's own goals, shown on Scorecards, come before the ones for every setter.
+  function kpis(o, p) {
+    const all = base(o, p.role); if (p.role !== 'setter' || (!p.goals && cfg(o.id).daily?.setter)) return all;
+    const { dials, answered, booked, commission } = goalsFor(o, p), connect = dials && answered != null ? Math.round(answered / dials * 1000) / 10 : undefined;
+    return Object.fromEntries(Object.entries({ ...all, dials, connect, booked, commission }).filter(([, n]) => n != null));
+  }
   const committed = (o, p, d) => { const c = before(o, d, 'commit:' + p.name) || {}; return Object.fromEntries(COMMIT[p.role].filter(([k]) => c[k] != null).map(([k]) => [k, c[k]])); };
   ACT.daily = (d) => {
     const o = db.clients.find((x) => x.id === d.offer), part = (role, title) => `<h3 class="wide">${title}</h3>${H.METRICS[role].filter((x) => x.k !== 'perClose').map((x) => `<label>${x.label}${x.fmt === 'n' ? '' : ` (${x.fmt})`}<input name="${role}.${x.k}" inputmode="decimal" value="${base(o, role)[x.k] ?? ''}"></label>`).join('')}`;
-    openDialog('Daily KPIs', `<p class="mute wide">What one person should hit in a day. Leave a box empty for no KPI. A number someone commits to in a huddle replaces theirs for the next day.</p>${part('setter', 'Each setter')}${part('closer', 'Each closer')}${part('team', 'Whole team')}`, (f) => {
+    openDialog('Daily KPIs', `<p class="mute wide">What one person should hit in a day. A setter’s own KPIs on Scorecards come first. Leave a box empty for no KPI. A number someone commits to in a huddle replaces theirs for the next day.</p>${part('setter', 'Each setter')}${part('closer', 'Each closer')}${part('team', 'Whole team')}`, (f) => {
       const next = { setter: {}, closer: {}, team: {} };
       for (const [k, v] of f) { if (!v.trim()) continue; const n = amount(v), [role, x] = k.split('.'); if (n == null) return 'KPIs must be numbers of 0 or more.'; next[role][x] = n; }
       if (!setCfg(o.id, { daily: next })) return 'Not saved.';
@@ -51,7 +57,7 @@
     const mine = calls.filter((c) => c[p.role] === p.name), numbers = (x) => Object.fromEntries(FIELDS.map((k) => [k, db.entries[`${o.id}|${p.name}|${x}|${k}`]]).filter((e) => e[1] != null));
     const on = (x) => { const s = C.stats(mine, x, x); return [s, H.values(p.role, s, p.role === 'setter' ? numbers(x) : {}, p.rate || 0)]; }, worked = (v) => (p.role === 'setter' ? v.dials > 0 || v.booked > 0 : v.scheduled > 0);
     const [stats, v] = on(d), past = Array.from({ length: 30 }, (_, i) => on(C.addDays(d, -1 - i))[1]).filter(worked), said = committed(o, p, d);
-    const list = H.rows(p.role, v, { ...base(o, p.role), ...said }, past);
+    const list = H.rows(p.role, v, { ...kpis(o, p), ...said }, past);
     return { ...p, list, said, verdict: H.verdict(list), score: H.score(list), back: H.feedback(p.role, list, stats), calls: mine.filter((c) => c.date === d).sort(byTime) };
   }
   const HIT = { yes: ['ok', 'Hit KPIs'], no: ['bad', 'Missed KPIs'], wait: ['', 'Numbers missing'], none: ['grey', 'No KPI to judge'] };
@@ -114,7 +120,7 @@
     const blockRow = ([x, n]) => { const f = 'block:' + n, done = read(o, x, f)?.done; return `<tr><td>${who(o, x, f, 'rep', 'Rep')}${x === d ? '' : `<small class="mute">From ${day(x)}</small>`}</td><td>${text(o, x, f, 'what', 'Blocker', 'What’s in the way?')}</td><td>${text(o, x, f, 'plan', 'What I’ll do', 'What I’ll do')}</td><td>${text(o, x, f, 'by', 'By when', '', 'date')}</td><td class="c"><input type="checkbox" ${at(o, x, f, 'done')} ${done ? 'checked' : ''} aria-label="Done"></td></tr>`; };
     const tomorrow = `${head(3, d === t ? 'Tomorrow’s preparation' : `Preparation for ${day(next, { weekday: 'long' })}`, day(next, longDay))}
       ${card('On the calendar', '', `<div class="strip flat">${small('Calls', ahead.length)}${small('Unconfirmed', `<span class="${bare.length ? 'neg' : ''}">${bare.length}</span>`)}${per.map(([n, c]) => small(esc(n), c)).join('')}</div>${bare.length ? `<p class="mute gapt">No handoff yet: ${bare.sort(byTime).slice(0, 12).map((c) => `${esc(c.prospect)}${c.time ? ' at ' + clock(c.time) : ''}`).join(', ')}${bare.length > 12 ? ` and ${bare.length - 12} more` : ''}.</p>` : ''}`)}
-      ${team.length ? card('Commitments', '2 min', `<p class="mute">Each rep’s number for the next day. It becomes their KPI. The grey numbers are their KPI if you leave it empty.</p>${table(['Rep', 'Target numbers', 'What to do'], team.map((r) => { const f = 'commit:' + r.name, b = base(o, r.role); return `<tr><td><b>${esc(r.name)}</b></td><td><div class="targets">${COMMIT[r.role].map(([k, l]) => `<label>${l}<input class="in num" inputmode="decimal" ${at(o, d, f, k)} data-kind="n" value="${read(o, d, f)?.[k] ?? ''}" placeholder="${b[k] ?? '—'}"></label>`).join('')}</div></td><td>${area(o, d, f, 'todo', `What ${r.name} will do`, r.back.fix, 'What to do')}</td></tr>`; }))}<label class="check">Next rep in focus ${who(o, d, 'next', 'rep', 'Next rep in focus', nextAuto)}</label>`) : ''}
+      ${team.length ? card('Commitments', '2 min', `<p class="mute">Each rep’s number for the next day. It becomes their KPI. The grey numbers are their KPI if you leave it empty.</p>${table(['Rep', 'Target numbers', 'What to do'], team.map((r) => { const f = 'commit:' + r.name, b = kpis(o, r); return `<tr><td><b>${esc(r.name)}</b></td><td><div class="targets">${COMMIT[r.role].map(([k, l]) => `<label>${l}<input class="in num" inputmode="decimal" ${at(o, d, f, k)} data-kind="n" value="${read(o, d, f)?.[k] ?? ''}" placeholder="${b[k] ?? '—'}"></label>`).join('')}</div></td><td>${area(o, d, f, 'todo', `What ${r.name} will do`, r.back.fix, 'What to do')}</td></tr>`; }))}<label class="check">Next rep in focus ${who(o, d, 'next', 'rep', 'Next rep in focus', nextAuto)}</label>`) : ''}
       ${card('Blockers I can remove', '2 min', `<p class="mute">“Is there anything stopping you hitting your numbers that I can fix today?” Blockers that aren’t done carry over for two weeks.</p>${table(['Rep', 'Blocker', 'What I’ll do', 'By when', 'Done?'], [...open, ...blocks.map(([n]) => [d, n]), [d, newRow(blocks)]].map(blockRow))}`)}`;
 
     page(`<h1 class="title">Daily Huddles</h1><div class="row head bar"><div class="tools"><button class="arrow box1" data-act="hudday" data-n="-1" aria-label="Previous day">${icon('left')}</button><button class="dayname" data-act="hudday" data-n="0" title="Back to today">${d === t ? 'Today' : day(d, longDay)}</button><button class="arrow box1" data-act="hudday" data-n="1" aria-label="Next day" ${d >= t ? 'disabled' : ''}>${icon('right')}</button></div><button class="pill line" data-act="daily" data-offer="${o.id}">Edit KPIs</button></div>${intro}${reflection}${tomorrow}`);

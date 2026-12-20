@@ -436,6 +436,22 @@ Read it all before you're considered onboarded.
   ACT.delpay = (d) => { const c = db.calls.find((x) => x.id === d.id); if (confirm('Remove this payment?') && saveCall({ ...c, payments: c.payments.filter((p, i) => i !== +d.i) })) { render(); ACT.manage(d); } };
 
   // ---------- team ----------
+  // What a setter should hit in a day: their own goals, else the client's Daily KPIs, else these.
+  const GOALS = { dials: 80, answered: 15, booked: 3, commission: 150 };
+  function goalsFor(o, p) {
+    const all = cfg(o.id).daily?.setter; if (p.goals || !all) return p.goals || GOALS;
+    const { dials, connect, booked, commission } = all, answered = dials && connect ? Math.round(dials * connect / 100) : undefined;
+    return Object.fromEntries(Object.entries({ dials, answered, booked, commission }).filter(([, n]) => n != null));
+  }
+  ACT.goals = (d) => {
+    const o = clientOf(d.offer), p = o.team.find((x) => x.name === d.k), now = goalsFor(o, p), box = (k, l) => `<label>${l}<input name="${k}" inputmode="decimal" value="${now[k] ?? ''}"></label>`;
+    openDialog(`KPIs for ${p.name}`, `<p class="mute wide">What they should hit each day. Longer periods multiply it by the number of days. Leave a box empty for no KPI.</p>${box('dials', 'Dials')}${box('answered', 'Connections')}${box('booked', 'Booked calls')}${box('commission', 'Commission ($)')}`, (f) => {
+      const goals = {};
+      for (const [k, v] of f) { if (!v.trim()) continue; const n = amount(v); if (n == null) return 'KPIs must be numbers of 0 or more.'; goals[k] = n; }
+      if (goals.answered > goals.dials) return 'Connections can’t be more than dials.';
+      if (!setClient(o.id, { team: clientOf(o.id).team.map((x) => (x.name === p.name && x.role === p.role ? { ...x, goals } : x)) })) return 'Not saved.';
+    });
+  };
   const setClient = (id, change) => put('clients', db.clients.map((o) => (o.id === id ? { ...o, ...change } : o)));
   clientPages.team = (o) => {
     const last = (p) => callsFor(o.id).filter((c) => c.outcome && c[p.role] === p.name).map((c) => c.date).sort().at(-1);
@@ -574,5 +590,5 @@ Read it all before you're considered onboarded.
     ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
     <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
 
-  window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf, handed, ticked, clock, byTime };
+  window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf, handed, ticked, clock, byTime, goalsFor };
 })();

@@ -2,7 +2,7 @@
 (function () {
   const A = window.App, C = window.Calc, M = window.Metrics;
   const { $, esc, num, usdShort, pct, money, today, day, icon, db, put, callsFor, options, openDialog, lineChart, render, clientPages, ACT, CHANGE, FORMS } = A;
-  const { page, cfg, setCfg, names, amount, box, outcomes, download } = window.Client;
+  const { page, cfg, setCfg, names, amount, box, outcomes, download, goalsFor } = window.Client;
 
   let week = null; // a Monday, or null for this week
   const start = () => week || C.monday(today());
@@ -55,6 +55,7 @@
       return `<section class="card pad"><div class="row"><h2 class="blue">${r === 'setter' ? 'Setter' : 'Closer'} leaderboard</h2><span class="mute">Cash collected</span></div>${list.map(([p, n], i) => `<div class="leader">${i || !n ? `<span class="place mute">${i + 1}</span>` : `<span class="place cup" title="First place">${icon('cup')}</span>`}<div>${esc(p)}<div class="track thin ${r}"><i style="width:${n / top * 100}%"></i></div></div><b class="num">${usdShort(n)}</b></div>`).join('') || '<p class="mute">Nobody in this seat yet.</p>'}</section>`;
     };
     const count = (n) => (n == null ? (crm ? '0' : '—') : num(n)), item = ([label, v, hint]) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
+    const admin = !document.body.classList.contains('member');
     const numbers = (s, e, commission) => [
       ['Dials', count(M.dials(e)), 'Calls made from the CRM'],
       ['Connections', count(e.answered), 'People who answered'],
@@ -69,10 +70,17 @@
     const [dialled, reached, booked, shown, showRate, units, earned] = numbers(team, typed(o.id, setters.map((p) => p.name), days), paid.length ? paid.reduce((n, x) => n + x.commission, 0) : null); earned[2] = 'All setters added up';
     const total = [['Cash collected', usdShort(team.cash), 'Every payment in this period'], ['Cash per new sale (AOV)', team.deals ? show(team.worth / team.deals, '$') : '—', 'First payments ÷ new sales. Later payments from the same person don’t count'],
       ['Close rate', show(M.pc(team.closes, team.shown), '%'), 'Units closed ÷ shown calls'], showRate, units, dialled, reached, booked, shown, earned];
+    // A setter's numbers against their daily KPIs times the days picked, each with a bar towards it.
+    const card = ({ p, s, e, commission }) => {
+      const daily = goalsFor(o, p), done = { Dials: ['dials', M.dials(e)], Connections: ['answered', e.answered], 'Booked calls': ['booked', s.booked], Commission: ['commission', commission] };
+      const tiles = numbers(s, e, commission).map((x) => { const [k, n] = done[x[0]] || [], goal = daily[k] * days.length; return { x, goal, n: n || 0, share: goal > 0 ? Math.min(100, Math.floor((n || 0) / goal * 100)) : null }; }), aimed = tiles.filter((t) => t.share != null), hit = aimed.filter((t) => t.share === 100).length;
+      const tile = ({ x: [label, v, hint], goal, share }) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b>${share == null ? '' : `<div class="track thin aim ${share === 100 ? 'hit' : ''}" role="progressbar" aria-label="${label} KPI for ${esc(p.name)}" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100"><i style="width:${share}%"></i></div><small class="mute num">${share}% of ${label === 'Commission' ? usdShort(goal) : num(goal)}</small>`}</div>`;
+      return `<section class="card pad mb"><div class="row"><div class="tools"><h2>${esc(p.name)}</h2>${aimed.length ? `<span class="tag ${hit === aimed.length ? 'ok' : ''}">${hit} of ${aimed.length} KPIs hit</span>` : ''}</div><div class="tools">${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}${admin ? `<button class="quiet" data-act="goals" data-offer="${o.id}" data-k="${esc(p.name)}">Edit KPIs</button>` : ''}</div></div><div class="tally">${tiles.map(tile).join('')}</div></section>`;
+    };
     page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
       <div class="halves mb">${podium(o)}${board('closer')}</div>
       <section class="card pad mb"><h2 class="blue">Overall team</h2><div class="tally five">${total.map(item).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>
-      ${cards.map(({ p, s, e, commission }) => `<section class="card pad mb"><div class="row"><h2>${esc(p.name)}</h2>${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}</div><div class="tally">${numbers(s, e, commission).map(item).join('')}</div></section>`).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
+      ${cards.map(card).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
       <details class="card pad"><summary class="blue">Turn a cash goal into targets</summary><form class="form goal" data-form="goal" data-offer="${o.id}"><label>Monthly cash goal per closer ($)<input name="goal" inputmode="decimal" placeholder="50,000"></label><label>Cash per sale ($)<input name="per" inputmode="decimal" placeholder="2,000"></label><label>Close rate on calls shown (%)<input name="close" inputmode="decimal" placeholder="25"></label><label>Show rate (%)<input name="show" inputmode="decimal" placeholder="60"></label><p class="wide mute">This sets each closer’s weekly targets for cash, deals, calls shown and calls scheduled.</p><button class="pill main">Set weekly targets</button></form></details>`);
   };
   ACT.period = (d) => { period = d.k; custom = null; render(); };
