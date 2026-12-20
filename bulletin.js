@@ -102,61 +102,50 @@ function board(d, was, ask) {
   return { state: now, text: parts.join('\n\n'), users: [...P.users] };
 }
 
-// #tomorrow-calendar, all day: each change to tomorrow as it happens, the team against its KPI every hour, and every setter on the half hour.
+// #tomorrow-calendar, all day: one short reminder at a time, never a report. A change to tomorrow is said as it happens. Otherwise, every half hour
+// one nudge goes to whoever is next: the team, the calls with no setter, then each setter with something left to do. Each turn is about one thing.
 const OPEN = 9, SHUT = 23; // hours, Eastern. Outside them nothing is posted.
-const TEAM = [['dials', 'dials'], ['answered', 'connections'], ['booked', 'booked'], ['shown', 'showed'], ['closes', 'closed'], ['cash', 'cash']];
-// The team's numbers today against the KPIs set on Scorecards.
+// The team's numbers today against the KPIs set on Scorecards: [done, goal, what to call them].
 function teamProgress(d) {
   const x = C.stats(d.sales, d.today, d.today), sum = (k) => setters(d).reduce((n, p) => n + (d.entries[`${d.offer}|${p.name}|${d.today}|${k}`] || 0), 0);
-  const n = { dials: sum('newDials') + sum('outDials'), answered: sum('answered'), booked: x.booked, shown: x.shown, closes: x.closes, cash: x.cash };
-  return TEAM.filter(([k]) => d.teamGoals?.[k] > 0).map(([k, label]) => `${n[k] >= d.teamGoals[k] ? '✅ ' : ''}${k === 'cash' ? `${usd(n[k])}/${usd(d.teamGoals[k])}` : `${n[k]}/${d.teamGoals[k]}`} ${label}`);
+  return [[x.booked, 'booked', 'calls booked'], [sum('newDials') + sum('outDials'), 'dials', 'dials'], [sum('answered'), 'answered', 'connections']].map(([n, k, label]) => [n, d.teamGoals?.[k] || 0, label]);
 }
-const LEFT = { dials: (n) => s(n, 'more dial'), answered: (n) => s(n, 'more connection'), booked: (n) => s(n, 'more booking'), commission: (n) => `${usd(n)} more commission` };
 function tomorrow(d, was, ask) {
-  const next = C.addDays(d.today, 1), hour = (h) => `${d.today} ${h}`, awake = d.hour >= OPEN && d.hour < SHUT;
-  if (!ask && was.base && !awake) return { state: was }; // what changes overnight is still news in the morning
+  const next = C.addDays(d.today, 1), slot = `${d.today} ${d.hour}${d.minute >= 30 ? 'b' : 'a'}`;
+  if (!ask && was.base && (d.hour < OPEN || d.hour >= SHUT)) return { state: was }; // what changes overnight is still news in the morning
   const P = people(d), on = d.calls.filter((c) => c.date === next && !OFF.includes(c.outcome)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')), want = M.confirmGoal(d.teamGoals, d.extra.target);
-  const loose = on.filter((c) => !handed(c)), sure = on.length - loose.length, gap = want - on.length, done = !loose.length && gap <= 0; // gap: what is left to book even once every call is confirmed
-  const score = `**${sure} of ${want} calls confirmed**`, at = (c) => (c.time ? clock(c.time) : 'no time set'), night = d.hour >= 17 ? 'tonight' : 'today';
-  const now = { base: 1, next, calls: Object.fromEntries(on.map((c) => [c.id, handed(c) ? 1 : 0])), team: was.team || '', people: was.people || '', done: done ? next : '' };
+  const loose = on.filter((c) => !handed(c)), sure = on.length - loose.length, short = want - sure, done = !loose.length && short <= 0, at = (c) => (c.time ? ` at ${clock(c.time)}` : ''), night = d.hour >= 20 ? ' before bed' : d.hour >= 17 ? ' tonight' : ' today', score = `${sure} of ${want} confirmed for tomorrow`;
+  const now = { base: 1, next, calls: Object.fromEntries(on.map((c) => [c.id, handed(c) ? 1 : 0])), slot: was.slot || '', turn: was.turn || '', round: was.round || {}, done: done ? next : '' };
+  const say = (text) => ({ state: now, text, users: [...P.users] });
   if (!ask && !was.base) return { state: now };
 
-  const fresh = d.fresh !== false, team = ask || (fresh && was.team !== hour(d.hour)), each = ask || (fresh && was.people !== hour(d.hour) && (d.minute >= 30 || (d.hour > OPEN && was.people !== hour(d.hour - 1)))); // a setter check-in that was missed goes with the next team update
-  const parts = [], news = [];
-  if (was.next === next) {
-    const added = on.filter((c) => !(c.id in was.calls)), gone = Object.keys(was.calls).filter((id) => !(id in now.calls)).map((id) => d.calls.find((c) => c.id === id)).filter(Boolean);
-    if (added.length > 6) news.push(`🆕 **${added.length} more calls** are on for tomorrow.`);
-    else for (const c of added) news.push(`🆕 ${P.name(c.prospect)} is on for tomorrow, ${at(c)}.${handed(c) ? ' Already confirmed.' : c.setter ? ` ${P.tag(c.setter)}, get them confirmed.` : ' No setter yet. Who’s confirming them?'}`);
-    for (const c of on) if (c.id in was.calls && was.calls[c.id] !== now.calls[c.id]) news.push(handed(c) ? `✅ ${P.name(c.prospect)} is **confirmed** for ${at(c)}.${c.setter ? ` Nice one, ${P.name(c.setter)}.` : ''}` : `⚠️ ${P.name(c.prospect)}, ${at(c)}, is **unconfirmed** again.${c.setter ? ` ${P.tag(c.setter)}, reach back out.` : ''}`);
-    for (const c of gone) news.push(`❌ ${P.name(c.prospect)} is **off tomorrow’s calendar**.${c.setter ? ` ${P.tag(c.setter)}, fill that spot.` : ' That spot needs filling.'}`);
-  }
-  if (news.length) parts.push([...news, ...(team && !(done && was.done === next) ? [] : [`Tomorrow: ${score}.${done ? ' That’s a full calendar. 🎉' : ''}`])].join('\n'));
-
-  const kpis = setters(d).map((p) => ({ p, list: progress(d, p), mine: loose.filter((c) => c.setter === p.name) }));
-  if (team) {
-    now.team = hour(d.hour);
-    if (ask || !done || was.done !== next) { // a full calendar is said once
-      const by = new Map(); for (const c of loose) by.set(c.setter || '', [...(by.get(c.setter || '') || []), c]);
-      const call = (c) => `${P.name(c.prospect)}${c.time ? ` (${clock(c.time)})` : ''}`, behind = kpis.map((x) => [x.p, x.list.find((y) => y.k === 'booked')]).filter(([, k]) => k && !k.hit), bare = by.get('')?.length || 0, today = teamProgress(d);
-      const todo = [...[...by].map(([who, list]) => { const tried = who ? list.filter((c) => c.setBy === 'dialled').length : 0; return `${who ? `${P.tag(who)}, confirm` : 'No setter yet. Someone dial and confirm'} ${list.map(call).join(', ')} and send the handoff.${tried ? ` I know you’ve been dialling ${list.length > 1 ? 'them' : 'this one'}. Try again now, then text.` : ''}`; }),
-        ...(gap > 0 ? behind.map(([p, k]) => `${P.tag(p.name)}, you’re at ${k.n} of ${k.goal} bookings today. ${upper(s(k.goal - k.n, 'more call'))} to go.`) : [])];
-      parts.push([`📅 **Tomorrow, ${day(next)}:** ${score}`,
-        `${s(on.length, 'call')} on the calendar: ${sure} confirmed, ${loose.length} unconfirmed${bare ? `, ${bare} of them with no setter` : ''}.`,
-        done ? 'Every call is confirmed and the calendar is full. 🎉' : `Still to do ${night}: ${[loose.length && `confirm ${s(loose.length, 'call')}`, gap > 0 && `book and confirm ${gap}${loose.length ? ' more' : ` more ${gap === 1 ? 'call' : 'calls'}`}`].filter(Boolean).join(', then ')}.`,
-        ...(today.length ? [`Team KPIs today: ${today.join(' · ')}`] : []),
-        ...(on.length ? ['', ...on.map((c) => `${handed(c) ? '✅' : '⚠️'} ${c.time ? clock(c.time) : 'No time'} · ${P.name(c.prospect)}${c.closer ? ` with ${safe(c.closer)}` : ''}${handed(c) ? '' : ` · unconfirmed${c.setter ? ` · ${safe(c.setter)}` : ' · no setter'}`}`)] : []),
-        ...(todo.length ? ['', '**What to do now**', ...todo.map((x) => `• ${x}`)] : [])].join('\n'));
+  if (!ask && was.next === next) {
+    const added = on.filter((c) => !(c.id in was.calls)), flipped = on.filter((c) => c.id in was.calls && was.calls[c.id] !== now.calls[c.id]), yes = flipped.filter(handed), no = flipped.filter((c) => !handed(c)), gone = Object.keys(was.calls).filter((id) => !(id in now.calls)).map((id) => d.calls.find((c) => c.id === id)).filter(Boolean);
+    const n = added.length + flipped.length + gone.length, end = done ? ' Tomorrow is locked in. 🎉' : ` ${score}.`;
+    if (n > 2) return say(`📅 Tomorrow just changed: ${[[added, 'added'], [yes, 'confirmed'], [no, 'unconfirmed again'], [gone, 'dropped off']].filter(([l]) => l.length).map(([l, word]) => `${l.length} ${word}`).join(', ')}.${end}`);
+    if (n) {
+      return say([...added.map((c) => `🆕 ${P.name(c.prospect)} is on for tomorrow${at(c)}.${handed(c) ? '' : c.setter ? ` ${P.tag(c.setter)}, lock them in.` : ' Who’s confirming them?'}`), ...yes.map((c) => `✅ ${P.name(c.prospect)} is confirmed${at(c)}.${c.setter ? ` Nice one, ${P.name(c.setter)}.` : ''}`),
+        ...no.map((c) => `⚠️ ${P.name(c.prospect)} is unconfirmed again.${c.setter ? ` ${P.tag(c.setter)}, reach back out.` : ''}`), ...gone.map((c) => `❌ ${P.name(c.prospect)} is off tomorrow’s calendar.${c.setter ? ` ${P.tag(c.setter)}, can you fill the spot?` : ' Who can fill the spot?'}`)].join('\n') + end);
     }
   }
-  if (each) {
-    now.people = hour(d.hour);
-    const owes = kpis.filter((x) => x.mine.length || x.list.some((k) => !k.hit)), safeNow = kpis.filter((x) => !owes.includes(x) && x.list.length);
-    if (owes.length) parts.push([`🎯 **Setter check-in${d.hour >= 20 ? ': finish this before you go to sleep' : ''}**`, ...owes.map(({ p, list, mine }) => {
-      const left = list.filter((k) => !k.hit), jobs = [left.length && `${left.map((k) => LEFT[k.k](k.goal - k.n)).join(', ')} to hit your ${left.length === 1 ? 'last KPI' : 'KPIs'}`, mine.length && `confirm ${mine.map((c) => P.name(c.prospect)).join(', ')} for tomorrow`].filter(Boolean);
-      return `${P.tag(p.name)}${list.length ? ` · ${list.length - left.length} of ${list.length} KPIs hit` : ''}\n↳ ${upper(jobs.join('. Then '))}.`;
-    }), ...safeNow.map((x) => `✅ ${P.name(x.p.name)} · every KPI hit${done ? '' : `. Keep going: the team still needs ${s(Math.max(want - sure, loose.length), 'confirmed call')} for tomorrow`}.`)].join('\n'));
+  if (!ask && (was.slot === slot || d.fresh === false)) return say('');
+
+  const list = [], bare = loose.filter((c) => !c.setter), kpi = teamProgress(d).filter(([n, goal]) => n < goal);
+  const team = [short > 0 && `📅 ${score}. **${short} to go**${night}.`, loose.length && `👀 ${s(loose.length, 'call')} for tomorrow still ${loose.length === 1 ? 'isn’t' : 'aren’t'} confirmed. Let’s lock ${loose.length === 1 ? 'it' : 'them'} in${night}.`,
+    short > 0 && want > on.length && `📞 We need ${s(want - on.length, 'more call')} on tomorrow’s calendar. Who’s booking the next one?`, ...kpi.map(([n, goal, label]) => `🎯 Team’s at ${n} of ${goal} ${label} today. ${goal - n} to go.`)].filter(Boolean);
+  if (done && was.done !== next) team.unshift(`🎉 Tomorrow is locked in: ${sure} of ${want} confirmed. Great work.`);
+  if (team.length) list.push(['*team', team]);
+  if (bare.length) list.push(['*bare', bare.map((c) => `🙋 ${P.name(c.prospect)}${at(c)} tomorrow has no setter. Who’s calling them?`)]);
+  for (const p of setters(d)) {
+    const left = Object.fromEntries(progress(d, p).filter((k) => !k.hit).map((k) => [k.k, k])), mine = loose.filter((c) => c.setter === p.name), me = () => P.tag(p.name), to = (k) => left[k].goal - left[k].n;
+    const todo = [...mine.map((c) => () => `${me()}, ${P.name(c.prospect)}${at(c)} tomorrow still isn’t confirmed. ${c.setBy === 'dialled' ? 'I know you’ve tried them. Give it one more go' : 'Give them a call'}${night}.`),
+      left.booked && (() => `${me()}, you’re **${s(to('booked'), 'booking')}** off your KPI. Get ${to('booked') === 1 ? 'it' : 'them'} in${night}.`), left.dials && (() => `${me()}, **${s(to('dials'), 'more dial')}** to hit your KPI${night}.`), left.answered && (() => `${me()}, ${s(to('answered'), 'more connection')} to go. Try the no-answers again.`)].filter(Boolean);
+    if (todo.length) list.push([p.name, todo]);
   }
-  return { state: now, text: parts.join('\n\n'), users: [...P.users] };
+  now.slot = slot; if (!list.length) return say('');
+  const order = ['*team', '*bare', ...setters(d).map((p) => p.name)], from = order.indexOf(was.turn), [who, lines] = ask ? list[0] : list.find(([k]) => order.indexOf(k) > from) || list[0], round = now.round[who] || 0, line = lines[round % lines.length];
+  if (!ask) Object.assign(now, { turn: who, round: { ...now.round, [who]: round + 1 } });
+  return say(typeof line === 'function' ? line() : line);
 }
 
 // #eod-sales-overview, at 7 PM: what happened today, everyone's numbers, the month, and what to work on tomorrow.
