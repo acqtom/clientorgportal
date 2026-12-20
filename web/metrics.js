@@ -65,44 +65,31 @@
     typed('emailCtr', 'Email CTR', '%', 'avg'),
     typed('confirm', 'Confirmation Video Watch Rate', '%', 'avg'),
   ];
-  const SETTING = [
+  const SALES = [
     calc('dials', 'Dials', 'n', 'Added up from the rep scorecards', (v, s, e) => dials(e)),
     calc('connections', 'Connections', 'n', 'Added up from the rep scorecards', (v, s, e) => e.answered ?? null),
     calc('connRate', 'Connection Rate', '%', 'Connections ÷ Dials', (v) => pc(v.connections, v.dials)),
-    calc('connBook', 'Connect to Booking Rate', '%', 'First calls booked ÷ Connections', (v, s) => pc(s.firstBooked, v.connections)),
-    board('scheduled', 'Calls Scheduled', 'n', (v, s) => s.scheduled),
+    calc('callsBooked', 'Calls Booked', 'n', 'New bookings made this week', (v, s) => s.booked),
     board('shown', 'Calls Show', 'n', (v, s) => s.shown),
-    board('showRate', 'Show Up Rate', '%', (v, s) => pc(s.firstShown, s.firstDone), { band: [45, 60], den: 'scheduled' }),
-    board('dq', 'Calls Disqualified', 'n', (v, s) => s.dq, { dir: -1 }),
-    board('closers', 'Closers taking calls', 'n', (v, s) => s.closers || null),
-    calc('perCloser', 'Calls per Closer (week)', 'n', 'Calls scheduled ÷ Closers taking calls', (v) => per(v.scheduled, v.closers), { band: [26, 32] }),
-    board('secondBooked', '2nd Calls Booked', 'n', (v, s) => s.secondBooked),
-    board('secondBook', '2nd Call Booking Rate', '%', (v, s) => pc(s.secondBooked, s.firstShown), { band: [52, 65], den: 'shown' }),
-    board('secondShow', '2nd Call Show Rate', '%', (v, s) => pc(s.secondShown, s.secondDone), { band: [64, 80], den: 'shown' }),
-  ];
-  const CLOSING = [
+    board('showRate', 'Show Rate', '%', (v, s) => pc(s.firstShown, s.firstDone), { band: [45, 60], den: 'scheduled' }),
+    board('dq', 'Calls DQ', 'n', (v, s) => s.dq, { dir: -1 }),
     board('dqRate', 'DQ Rate', '%', (v, s) => pc(s.dq, s.shown), { dir: -1 }),
-    board('oneCall', 'Close Rate (one call)', '%', (v, s) => pc(s.closedFirst, s.firstShown), { band: [20, 25], den: 'shown' }),
-    board('twoCall', 'Close Rate (two call)', '%', (v, s) => pc(s.closedSecond, s.secondShown), { band: [32, 40], den: 'shown' }),
     calc('offerRate', 'Offer Rate', '%', 'Offers made ÷ Calls shown', (v, s) => pc(s.pitched, s.shown)),
     board('closeRate', 'Close Rate on Pitched', '%', (v, s) => pc(s.closes, s.pitched)),
     board('cashLive', 'Cash / Live Call', '$', (v, s) => per(s.cash, s.shown)),
     board('aov', 'AOV', '$', (v, s) => per(s.worth, s.deals)),
     board('deals', 'Sales Units', 'n', (v, s) => s.deals),
-    board('depos', 'Depos', 'n', (v, s) => s.depositDeals),
+    board('depos', 'Deposits', 'n', (v, s) => s.depositDeals),
     board('refundCount', 'Refunds', 'n', (v, s) => s.refundCount, { dir: -1 }),
-    calc('refundRate', 'Refund Rate', '%', 'Refunds ÷ Deals closed', (v, s) => pc(s.refundCount, s.deals), { dir: -1 }),
-    board('cash', 'Cash Collected', '$', (v, s) => s.cash),
-    board('revenue', 'Revenue Generated', '$', (v, s) => s.revenue),
   ];
-  const FUNNEL = [['Marketing', AWARE], ['Funnel', CAPTURE], ['Sales', [...SETTING, ...CLOSING]]];
+  const FUNNEL = [['Marketing', AWARE], ['Funnel', CAPTURE], ['Sales', SALES]];
 
-  const ADDS = ['spend', 'booked', 'dials', 'connections', 'scheduled', 'shown', 'perCloser', 'secondBooked', 'deals', 'depos', 'cash', 'revenue'];
+  const ADDS = ['spend', 'booked', 'dials', 'connections', 'callsBooked', 'shown', 'deals', 'depos'];
   for (const x of FUNNEL.flatMap((g) => g[1])) x.adds = x.dir > 0 && (x.manual === 'sum' || ADDS.includes(x.k));
 
   // days: [{key: number}] typed entries. s: sales stats. e: rep scorecard entries added up.
   function funnelValues(days, s, e) {
-    const all = FUNNEL.flatMap(([, list]) => list), v = {};
+    const all = FUNNEL.flatMap(([, list]) => list), v = { scheduled: s.scheduled }; // not a card, but the show rate needs it
     for (const x of all.filter((y) => y.manual)) {
       const got = days.map((d) => d[x.k]).filter((n) => n != null);
       const sum = got.reduce((a, b) => a + b, 0);

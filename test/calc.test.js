@@ -76,10 +76,11 @@ test('funnel values and scoring', () => {
   assert.deepEqual([at('cpm', 30), at('cpm', 31), at('cpm', 80), at('cpm', 81)], ['green', 'orange', 'orange', 'red']);
   assert.equal(M.score(x('costBooked'), v), 'low'); assert.equal(at('hook', 5), 'none'); assert.equal(at('ctr', null), 'low');
   const part = (k, n, band, done) => M.score(x(k), { [k]: n, scheduled: 9 }, band, done);
-  assert.deepEqual([part('cash', 30, [80, 100], 2 / 7), part('cash', 25, [80, 100], 2 / 7), part('cash', 20, [80, 100], 2 / 7), part('cash', 90, [80, 100], 1)], ['green', 'orange', 'red', 'orange'], 'weekly totals are held to the days so far');
-  assert.deepEqual([part('cash', 0, [80, 100], 0), part('cash', 100, [80, 100], 0)], ['low', 'green'], 'the first day');
+  assert.deepEqual([part('deals', 30, [80, 100], 2 / 7), part('deals', 25, [80, 100], 2 / 7), part('deals', 20, [80, 100], 2 / 7), part('deals', 90, [80, 100], 1)], ['green', 'orange', 'red', 'orange'], 'weekly totals are held to the days so far');
+  assert.deepEqual([part('deals', 0, [80, 100], 0), part('deals', 100, [80, 100], 0)], ['low', 'green'], 'the first day');
   assert.deepEqual([part('showRate', 40, [45, 60], 2 / 7), part('refundCount', 3, [2, 1], 2 / 7)], ['red', 'red'], 'rates and limits are never shared out');
-  assert.deepEqual([M.bandFrom(x('cash'), 100, null), M.bandFrom(x('cpm'), 50, null), M.bandFrom(x('cpm'), 50, 70), M.bandFrom(x('cpm'), null, null)], [[80, 100], [60, 50], [70, 50], null]);
-  for (const bad of [['cash', 50, 60], ['cpm', 50, 40], ['cash', null, 5], ['showRate', 120, 50]]) assert.equal(typeof M.bandFrom(x(bad[0]), bad[1], bad[2]), 'string');
+  assert.deepEqual([M.bandFrom(x('deals'), 100, null), M.bandFrom(x('cpm'), 50, null), M.bandFrom(x('cpm'), 50, 70), M.bandFrom(x('cpm'), null, null)], [[80, 100], [60, 50], [70, 50], null]);
+  for (const bad of [['deals', 50, 60], ['cpm', 50, 40], ['deals', null, 5], ['showRate', 120, 50]]) assert.equal(typeof M.bandFrom(x(bad[0]), bad[1], bad[2]), 'string');
+  assert.deepEqual(M.FUNNEL[2][1].map((y) => y.label), ['Dials', 'Connections', 'Connection Rate', 'Calls Booked', 'Calls Show', 'Show Rate', 'Calls DQ', 'DQ Rate', 'Offer Rate', 'Close Rate on Pitched', 'Cash / Live Call', 'AOV', 'Sales Units', 'Deposits', 'Refunds']);
   for (const n of Object.values(M.funnelValues([], C.stats([], 'a', 'b'), {}))) assert.ok(n === null || Number.isFinite(n));
 });
