@@ -277,6 +277,9 @@
     return new Set(withEmail.map((p) => p.email)).size + new Set(all.filter((p) => !p.email && !named.has(p.name)).map((p) => p.name)).size;
   }
   let shownDay, homeSpan = 'This month';
+  // The king admin's own to-do list. Ticking one off removes it.
+  const todos = () => db.settings._home?.todo || [], saveTodos = (list) => put('settings', { ...db.settings, _home: { ...db.settings._home, todo: list } }); // stored as _home|todo
+  const todoCard = () => `<div><div class="row sec"><h2>To-do</h2><span class="mute">${todos().length || ''}</span></div><section class="card todo"><form class="todoadd" data-form="todo" novalidate><input name="text" placeholder="Add a to-do" maxlength="200" aria-label="New to-do" autocomplete="off"><button class="pill main sm">Add</button></form>${todos().length ? `<ul>${todos().map((x) => `<li><button class="todotick" data-act="tododone" data-id="${esc(x.id)}" aria-label="Done: ${esc(x.text)}"></button><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '<p class="mute">Nothing on the list.</p>'}</section></div>`;
   function homePage() {
     const t = shownDay = today(), first = t.slice(0, 8) + '01';
     const lastFirst = C.addMonths(first, -1), lastSame = C.addMonths(t, -1);
@@ -298,8 +301,8 @@
       <div class="stats six">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} ${then}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} ${then}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}${stat('Offers', num(db.clients.length), 'Client accounts right now')}${stat('Sales reps', num(repCount()), 'Closers and setters across all offers')}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(month.cash)}</span> ${delta(month.cash, lastMonth.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
-      <div class="row sec"><h2>Offers</h2><span class="mute">${homeSpan}</span></div>
-      <section class="card scroll"><table><thead><tr><th>Offer</th><th>Cash collected</th><th>Revenue</th><th>Deals</th><th>Show rate</th><th>Close rate on pitched</th></tr></thead><tbody>${db.clients.map(offerRow).join('')}</tbody></table></section>
+      <div class="${me.owner ? 'withtodo' : ''}"><div><div class="row sec"><h2>Offers</h2><span class="mute">${homeSpan}</span></div>
+      <section class="card scroll"><table><thead><tr><th>Offer</th><th>Cash collected</th><th>Revenue</th><th>Deals</th><th>Show rate</th><th>Close rate on pitched</th></tr></thead><tbody>${db.clients.map(offerRow).join('')}</tbody></table></section></div>${me.owner ? todoCard() : ''}</div>
       <div class="row sec"><h2>Team today</h2><span class="mute">${day(t, longDay)}</span></div>${db.clients.map(teamCard).join('')}`;
     lineChart($('.chart'), {
       series: [{ values: cur, color: 'var(--blue)', fill: true }, { values: old, color: 'var(--dash)', dash: true }], count: days, height: 260, dot: true, ticks: spread(days, 5).map((i) => [i, i + 1]),
@@ -535,6 +538,14 @@
     if (d.change) setTimeout(() => CHANGE[d.change](e.target.value, d, e.target));
   });
   const FORMS = {};
+  FORMS.todo = (f) => {
+    const text = f.get('text').trim().slice(0, 200); if (!text) return;
+    if (saveTodos([...todos(), { id: crypto.randomUUID(), text }])) { render(); $('.todoadd input')?.focus(); }
+  };
+  ACT.tododone = (d, b) => {
+    if (b.disabled) return; b.disabled = true; b.closest('li').classList.add('done');
+    setTimeout(() => { if (saveTodos(todos().filter((x) => x.id !== d.id))) render(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
+  };
   document.addEventListener('submit', (e) => { const d = e.target.dataset; if (d.form) { e.preventDefault(); FORMS[d.form](new FormData(e.target), d); } });
   setInterval(() => { if (!document.hidden) sync(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });

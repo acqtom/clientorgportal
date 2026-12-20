@@ -31,6 +31,8 @@ test('sign-in, invites and access', async (t) => {
   assert.match(login.raw, /HttpOnly; SameSite=Lax/);
   assert.equal(await page('/', boss), 200); assert.equal(await page('/server.js', boss), 404);
   assert.equal((await post('save', { set: [['clients', 'acme', { id: 'acme', name: 'Acme', team: [] }], ['calls', 'c1', { id: 'c1', offer: 'acme', prospect: 'Secret' }], ['settings', 'acme|assets', { a: 1 }]] }, boss)).status, 200);
+  assert.equal((await post('save', { set: [['settings', '_home|todo', [{ id: 'a', text: 'Ring the bank' }]]] }, boss)).status, 200);
+  assert.equal((await post('save', { set: [['calls', 'h1', { id: 'h1', offer: '_home' }]] }, boss)).status, 409, 'only the to-do list lives there');
   const inv = await post('invite', { name: 'Rep', email: 'rep@x.co', offers: ['investors-blueprint', 'made-up'] }, boss), token = inv.body.link.split('=')[1];
   assert.equal(inv.body.problem, ''); assert.deepEqual(mail[0].to, ['rep@x.co']); assert.equal(mail[0].auth, 'Bearer key'); assert.ok(mail[0].text.includes(inv.body.link) && mail[0].html.includes(inv.body.link));
   refuse = true; const lost = await post('invite', { name: '<b>X', email: 'lost@x.co', offers: [] }, boss);
@@ -52,6 +54,8 @@ test('sign-in, invites and access', async (t) => {
   assert.equal(await save([['calls', 'c2', { id: 'c2', offer: IB }]]), 200);
   assert.equal(await save([['huddles', `${IB}|2026-12-10|notes`, { text: 'Hi' }]]), 200); assert.equal(await save([['huddles', 'acme|2026-12-10|notes', { text: 'Hi' }]]), 403); assert.equal(await save([], [['huddles', `${IB}|2026-12-10|notes`]]), 200);
   assert.equal(await save([['settings', `${IB}|pay`, {}]]), 403);
+  assert.equal(await save([['settings', '_home|todo', [{ id: 'x', text: 'Mine now' }]]]), 403); assert.equal(await save([], [['settings', '_home|todo']]), 403);
+  assert.ok(!(await post('data', {}, rep)).body.items.some((i) => i[1] === '_home|todo'), 'members never see the to-do list');
   assert.equal(await save([['calls', 'c3', { id: 'c3', offer: 'acme' }]]), 403);
   assert.equal(await save([['calls', 'c1', { id: 'c1', offer: IB }]]), 403); // taking over another client's call
   assert.equal(await save([], [['calls', 'c1']]), 403);
