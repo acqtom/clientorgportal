@@ -461,3 +461,4 @@ select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,butto
 @media(min-width:1001px){.service.chan{grid-template-columns:200px 1.2fr 1.1fr auto}.service.chan b{white-space:nowrap}}
 .in[data-k=discord]{width:130px}
 .owner{display:block;width:fit-content;max-width:190px;margin:3px 0 0 -4px;padding:1px 4px;border:0;border-radius:6px;background:transparent;color:var(--mid);font-size:12.5px;cursor:pointer;field-sizing:content;text-decoration:none}.owner:hover,.owner:focus-visible{background:var(--field)}.owner.none{color:var(--blue-ink)}.owner option{color:var(--ink);background:var(--card)}
+.tally.duo{grid-template-columns:repeat(2,minmax(0,1fr))}
