@@ -103,6 +103,6 @@
   // What you keep after fees, turned into the price to charge, rounded up to the next $50.
   const charge = (keep, feePct, flat = 0.3) => Math.ceil((keep + (feePct ? flat : 0)) / (1 - feePct / 100) / 50 - 1e-9) * 50;
 
-  const api = { ENTRIES, dials, FUNNEL, funnelValues, score, charge, per, pc };
+  const api = { ENTRIES, dials, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
   if (typeof module !== 'undefined') module.exports = api; else root.Metrics = api;
 })(globalThis);

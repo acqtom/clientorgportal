@@ -38,6 +38,10 @@
   clientPages.scorecards = (o) => {
     const t = today(), [from, to] = custom || [C.addDays(t, 1 - PERIODS.find(([l]) => l === period)[1]), t], days = Array.from({ length: C.span(from, to) }, (_, i) => C.addDays(from, i));
     const all = callsFor(o.id), setters = o.team.filter((p) => p.role === 'setter'), crm = A.links().some((l) => l.offer === o.id && ['ghl', 'close'].includes(l.service));
+    const board = (r) => {
+      const list = names(o, r).map((p) => [p, C.stats(all.filter((c) => c[r] === p), from, to).cash]).sort((a, b) => b[1] - a[1]), top = Math.max(1, ...list.map((x) => x[1]));
+      return `<section class="card pad"><div class="row"><h2 class="blue">${r === 'setter' ? 'Setter' : 'Closer'} leaderboard</h2><span class="mute">Cash collected</span></div>${list.map(([p, n], i) => `<div class="leader">${i || !n ? `<span class="place mute">${i + 1}</span>` : `<span class="place cup" title="First place">${icon('cup')}</span>`}<div>${esc(p)}<div class="track thin ${r}"><i style="width:${n / top * 100}%"></i></div></div><b class="num">${usdShort(n)}</b></div>`).join('') || '<p class="mute">Nobody in this seat yet.</p>'}</section>`;
+    };
     const count = (n) => (n == null ? (crm ? '0' : '—') : num(n)), item = ([label, v, hint]) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
     const numbers = (s, e, commission) => [
       ['Dials', count(M.dials(e)), 'Calls made from the CRM'],
@@ -50,11 +54,14 @@
     ];
     const cards = setters.map((p) => { const s = C.stats(all.filter((c) => c.setter === p.name), from, to); return { p, s, e: typed(o.id, [p.name], days), commission: p.rate ? s.cash * p.rate / 100 : null }; });
     const team = C.stats(all, from, to), paid = cards.filter((x) => x.commission != null), open = C.stats(all.filter((c) => !c.setter), from, to).booked;
-    const total = numbers(team, typed(o.id, setters.map((p) => p.name), days), paid.length ? paid.reduce((n, x) => n + x.commission, 0) : null); total[6][2] = 'All setters added up';
-    total.splice(6, 0, ['Close rate', show(M.pc(team.closes, team.shown), '%'), 'Units closed ÷ shown calls'], ['Cash / new sale', team.deals ? show(team.worth / team.deals, '$') : '—', 'AOV: first payments ÷ new sales. Later payments from the same person don’t count']);
+    const [dialled, reached, booked, shown, showRate, units, earned] = numbers(team, typed(o.id, setters.map((p) => p.name), days), paid.length ? paid.reduce((n, x) => n + x.commission, 0) : null); earned[2] = 'All setters added up';
+    const total = [['Cash collected', usdShort(team.cash), 'Every payment in this period'], ['Cash per new sale (AOV)', team.deals ? show(team.worth / team.deals, '$') : '—', 'First payments ÷ new sales. Later payments from the same person don’t count'],
+      ['Close rate', show(M.pc(team.closes, team.shown), '%'), 'Units closed ÷ shown calls'], showRate, units, dialled, reached, booked, shown, earned];
     page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
+      <div class="halves mb">${board('setter')}${board('closer')}</div>
+      <section class="card pad mb"><h2 class="blue">Overall team</h2><div class="tally five">${total.map(item).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>
       ${cards.map(({ p, s, e, commission }) => `<section class="card pad mb"><div class="row"><h2>${esc(p.name)}</h2>${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}</div><div class="tally">${numbers(s, e, commission).map(item).join('')}</div></section>`).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
-      <section class="card pad mb"><h2 class="blue">Overall team</h2><div class="tally">${total.map(item).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>`);
+      <details class="card pad"><summary class="blue">Turn a cash goal into targets</summary><form class="form goal" data-form="goal" data-offer="${o.id}"><label>Monthly cash goal per closer ($)<input name="goal" inputmode="decimal" placeholder="50,000"></label><label>Cash per sale ($)<input name="per" inputmode="decimal" placeholder="2,000"></label><label>Close rate on calls shown (%)<input name="close" inputmode="decimal" placeholder="25"></label><label>Show rate (%)<input name="show" inputmode="decimal" placeholder="60"></label><p class="wide mute">This sets each closer’s weekly targets for cash, deals, calls shown and calls scheduled.</p><button class="pill main">Set weekly targets</button></form></details>`);
   };
   ACT.period = (d) => { period = d.k; custom = null; render(); };
   ACT.customdates = (d) => openDialog('Choose dates', `<label>From<input type="date" name="from" value="${d.from}" max="${today()}" required></label><label>To<input type="date" name="to" value="${d.to}" max="${today()}" required></label>`, (f) => {
@@ -72,6 +79,16 @@
     if (a > n) return 'Connections can’t be more than dials.';
     next[key('newDials')] = n; next[key('answered')] = a; delete next[key('outDials')]; put('entries', next);
   });
+
+  FORMS.goal = (f, d) => {
+    const [goal, each, close, shows] = ['goal', 'per', 'close', 'show'].map((k) => amount(f.get(k)));
+    if (![goal, each, close, shows].every((n) => n > 0) || close > 100 || shows > 100) return alert('Fill in all four boxes. The rates must be between 0 and 100.');
+    const cash = goal / M.WEEKS, deals = cash / each, shown = deals / close * 100, all = cfg(d.offer).targets, up = Math.ceil;
+    const set = { cash: up(cash), deals: up(deals), shown: up(shown), scheduled: up(shown / shows * 100) };
+    if (!setCfg(d.offer, { targets: { ...all, closer: { ...all.closer, ...set } } })) return;
+    render();
+    alert(`Weekly targets set for each closer: ${usdShort(set.cash)} cash, ${set.deals} deals, ${set.shown} calls shown and ${set.scheduled} calls scheduled.`);
+  };
 
   // ---------- funnel metrics ----------
   const SCORES = { at: ['At target', 'green'], good: ['Good', 'blue'], watch: ['Watch', 'amber'], work: ['Work this', 'red'], low: ['Low sample', 'grey'], none: ['Not scored', 'dark'] };
