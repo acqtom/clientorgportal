@@ -94,6 +94,18 @@
   // links: who paid -> the id of the call they belong to, or 'none', for people who paid with a different email.
   const phoneKey = (p) => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 7 ? 'tel:' + d.slice(-10) : ''; };
   const payer = (p) => String(p.email || '').trim().toLowerCase() || phoneKey(p.phone) || (p.who ? `${p.source}:${p.who}` : p.id);
+  // Cash changed by hand in Client Tracker sits on top of what the processor sent. Money added by hand only fills what is still owed,
+  // so if the same payment turns up from the processor later, it isn't counted twice. i is its place in the call's own payments.
+  function byHand(c, sent) {
+    const own = (c.payments || []).map((p, i) => ({ ...p, i })).filter((p) => p.byHand); if (!own.length) return sent;
+    let room = (c.revenue || 0) - paid({ payments: sent }) - own.reduce((n, p) => n + Math.min(0, p.amount), 0), first = !sent.some((p) => p.worth != null); const out = [...sent];
+    for (const p of own) {
+      const amount = p.amount < 0 ? p.amount : Math.round(Math.min(p.amount, Math.max(0, room)) * 100) / 100; if (!amount) continue;
+      if (amount > 0) room -= amount;
+      out.push({ ...p, amount, kind: 'remainder', ...(first && amount > 0 ? { kind: c.plan === 'deposit' ? 'deposit' : 'new', worth: amount, value: Math.max(amount, c.revenue) } : {}) }); if (amount > 0) first = false;
+    }
+    return out;
+  }
   function live(calls, payments, links = {}) {
     const byId = new Map(calls.map((c) => [c.id, c])), byKey = new Map(), people = new Map(), refunds = new Map(), extra = new Map(), other = {};
     const order = (a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
@@ -117,7 +129,7 @@
       if (call) extra.set(call.id, [...(extra.get(call.id) || []), ...list]); else loose.push(...list);
       if (!call && links[x.key] !== 'none') unmatched.push({ key: x.key, name: first.name, email: first.email, total, date: x.paid.at(-1).date });
     }
-    const out = calls.map((c) => ({ ...c, live: true, payments: extra.get(c.id) || [] }));
+    const out = calls.map((c) => ({ ...c, live: true, payments: byHand(c, extra.get(c.id) || []) }));
     // Money with no booking still counts for the client. This record has no id and never shows as a call.
     if (loose.length) out.push({ id: null, offer: calls[0]?.offer, live: true, prospect: '', email: '', phone: '', date: '', time: '', bookedOn: '', type: 'first', closer: '', setter: '', funnel: '', outcome: null, pitched: false, plan: '', revenue: 0, payments: loose });
     return { calls: out, unmatched: unmatched.sort((a, b) => b.date.localeCompare(a.date)), other };

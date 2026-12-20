@@ -1,6 +1,6 @@
 // What gets posted to each Discord or Slack channel. Written the way Discord formats text; sources.js turns it into Slack's. Every function here is pure: it takes a client's data and what the channel
 // has already been told, and returns the message and the new memory. connections.js loads the data and does the posting.
-const C = require('./web/calc.js'), M = require('./web/metrics.js');
+const C = require('./web/calc.js'), M = require('./web/metrics.js'), { person, starts } = require('./records.js'), { wall } = require('./common.js');
 
 const day = (d, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
 const clock = (t) => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -37,6 +37,9 @@ function ops(d, was) {
   const P = people(d), lines = [], added = [], now = { base: 1, calls: recall(d, (c) => [c.date, c.time || '', c.outcome || '', c.setter || '']) }, claimed = [];
   if (!was.base) return { state: now };
   const todo = (c, text) => (c.setter ? `${P.tag(c.setter)}, ${text}` : `No setter on this one: ${text}`);
+  // Booked again while their last call has only just begun: wait up to four hours to learn if it took place, so a moved call isn't called new.
+  const clockNow = wall(`${d.today}T${String(d.hour).padStart(2, '0')}:${String(d.minute || 0).padStart(2, '0')}:00`);
+  const unsure = (c) => d.calls.some((a) => { if (a.id === c.id || a.outcome || !a.date || !a.time || !person(a, c) || starts(a) >= starts(c)) return false; const at = wall(`${a.date}T${a.time}:00`); return at <= clockNow && clockNow < at + 4 * 36e5; });
   for (const c of d.calls) {
     const next = now.calls[c.id], old = was.calls?.[c.id]; if (!next) continue;
     const who = P.name(c.prospect), rep = c.closer ? ` with ${P.name(c.closer)}` : '', fresh = c.date >= C.addDays(d.today, -RECENT);
@@ -55,8 +58,12 @@ function ops(d, was) {
         Disqualified: () => `⛔ ${who} was **disqualified**${rep}.`,
       }[c.outcome]?.());
     } else if (!c.outcome && c.date >= d.today) {
-      if (!old) { if (!c.movedFrom) added.push(`📅 **New call:** ${who} · ${when(c.date, c.time)}${rep}${c.setter ? `, set by ${P.name(c.setter)}` : ', no setter yet'}`); }
-      else if (old[0] !== next[0] || old[1] !== next[1]) lines.push(`🔁 ${who} **moved** to ${when(c.date, c.time)}${rep}.`);
+      if (!old) {
+        const a = c.movedFrom && d.calls.find((x) => x.id === c.movedFrom);
+        if (!c.movedFrom && unsure(c)) delete now.calls[c.id];
+        else if (a?.outcome === 'No-Show') lines.push(`🔁 ${who} **rebooked** after a no-show: ${when(c.date, c.time)}${rep}.`);
+        else if (!c.movedFrom) added.push(`${c.type === 'second' ? '📞 **2nd call:**' : '📅 **New call:**'} ${who} · ${when(c.date, c.time)}${rep}${c.setter ? `, set by ${P.name(c.setter)}` : ', no setter yet'}`);
+      } else if (old[0] !== next[0] || old[1] !== next[1]) lines.push(`🔁 ${who} **moved** to ${when(c.date, c.time)}${rep}.`);
     }
   }
   if (claimed.length > 6) { // the CRM can fill in a whole calendar at once

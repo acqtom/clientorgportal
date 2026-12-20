@@ -113,3 +113,12 @@ test('connecting Stripe, Whop and Commas', async (t) => {
     s = await boot({ CONNECTIONS_KEY: 'a different secret that is long enough' }); assert.match((await s.post('sync', { offer: IB, service: 'whop', now: true }, boss)).body.error, /Connect it again/);
   }
 });
+
+test('cash changed by hand: tops up what is owed, and gives way to the real payment', () => {
+  const call = (o) => C.normalise({ offer: 'x', date: '2026-12-05', bookedOn: '2026-12-01', type: 'first', closer: 'Ben', setter: '', funnel: 'VSL', phone: '', pitched: true, plan: 'full', ...o }), pay = (id, date, amount, email) => ({ id, source: 'stripe', date, at: Date.parse(date) / 1000, amount, email, name: '', phone: '', who: '' });
+  const of = (own, pays, o) => { const r = C.live([call({ id: 'h', email: 'h@x.co', outcome: 'Closed', revenue: 3000, payments: own, ...o })], pays), s = C.stats(r.calls, '2026-12-01', '2026-12-31'); return [C.paid(r.calls[0]), s.cash, s.deals, s.revenue]; };
+  const half = pay('1', '2026-12-06', 1500, 'h@x.co'), rest = pay('2', '2026-12-09', 1500, 'h@x.co'), hand = (n, date = '2026-12-08') => ({ date, amount: n, kind: 'remainder', byHand: true });
+  assert.deepEqual(of([], [half]), [1500, 1500, 1, 3000]); assert.deepEqual(of([hand(1500)], [half]), [3000, 3000, 1, 3000]); assert.deepEqual(of([hand(1500)], [half, rest]), [3000, 3000, 1, 3000], 'not counted twice');
+  assert.deepEqual(of([hand(500)], [half, pay('2', '2026-12-09', 1000, 'h@x.co')]), [3000, 3000, 1, 3000]); assert.deepEqual(of([hand(-500)], [half]), [1000, 1000, 1, 3000]); assert.deepEqual(of([hand(1000)], []), [1000, 1000, 1, 3000], 'paid only by hand is still a sale');
+  assert.deepEqual(of([{ date: '2026-12-02', amount: 900, kind: 'new' }], [half]), [1500, 1500, 1, 3000], 'cash typed before the processor was connected still doesn’t count');
+});

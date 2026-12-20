@@ -110,11 +110,14 @@
         ...c, id: c.id || newId(), offer: offerId, bookedOn: c.bookedOn || (get('date') < today() ? get('date') : today()), outcome, revenue, plan, pitched: closed || (f.has('pitched') && ['No Close', 'Disqualified', '2nd Call'].includes(outcome)),
         payments: [...(cash ? [{ date: get('date'), amount: cash, kind: plan === 'deposit' ? 'deposit' : 'new', atCall: true }] : []), ...c.payments.filter((p) => !p.atCall)],
       };
-      delete next.auto;
+      delete next.auto; if (next.rebook && moved) delete next.rebook;
       for (const k of ['prospect', 'email', 'phone', 'date', 'time', 'closer', 'setter', 'type']) next[k] = get(k);
       if (next.setter !== (c.setter || '')) next.setBy = 'hand';
       let list = old ? db.calls.map((x) => (x.id === id ? next : x)) : [...db.calls, next];
-      if (c.nextId && !moved) { list = list.filter((x) => x.id !== c.nextId || x.outcome); delete next.nextId; delete next.movedTo; }
+      if (c.nextId && !moved) { // a booking that came from a calendar is real, so it only stops being the moved one
+        const real = /^(calendly|ghl|close)-/.test(c.nextId); list = real ? list.map((x) => { if (x.id !== c.nextId) return x; const { movedFrom, first, ...rest } = x; return { ...rest, bookedOn: first?.bookedOn || x.bookedOn }; }) : list.filter((x) => x.id !== c.nextId || x.outcome);
+        delete next.nextId; delete next.movedTo; delete next.rebook; next.apart = true;
+      }
       if (moved && nextDate) {
         const again = outcome === 'Rescheduled';
         next.nextId = newId(); next.movedTo = { date: nextDate, time: get('nextTime') };
@@ -437,34 +440,48 @@ Read it all before you're considered onboarded.
     const full = { month: 'short', day: 'numeric', year: 'numeric' }, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
     const left = (c) => { if (!c.ends) return 'No end date set'; const n = C.span(t, c.ends) - 1; return n < 0 ? `Ended ${day(c.ends, full)}` : n ? `${plural(n, 'day')} left` : 'Ends today'; };
     const months = (c) => Math.round(C.span(c.date, c.ends) / 30.44);
-    const client = (c) => { const doc = safeUrl(c.contract || ''), [dot, word] = state(c); return `<section class="card client" data-text="${textOf(c)}"><div><b class="name"><i class="dot ${dot}" role="img" aria-label="${word}" title="${word}"></i>${esc(c.prospect)}</b>${c.phone ? `<a class="blue" href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${esc(c.email)}">${icon('mail')}${esc(c.email)}</a>` : ''}</div>
-      <div><span class="left num ${over(c) ? 'over' : soon(c) ? 'soon' : ''}">${left(c)}</span><span class="mute">Joined ${day(c.date, full)}${c.ends && months(c) > 0 ? ` · ${plural(months(c), 'month')}` : ''}${c.closer ? ` · closed by ${esc(c.closer)}` : ''}</span>${doc ? `<a class="blue" href="${esc(doc)}" target="_blank" rel="noopener">${icon('doc')}Open contract</a>` : '<span class="neg">No contract attached</span>'}</div>
-      <dl class="num"><dt>Paid</dt><dd>${usdShort(C.paid(c))}</dd><dt>Due</dt><dd class="${owed(c) ? 'neg' : ''}">${usdShort(owed(c))}</dd>${owed(c) ? `<dt>Due on</dt><dd>${c.dueOn ? `<span class="${dot === 'red' ? 'neg' : ''}">${day(c.dueOn, full)}</span>` : `<button class="quiet" data-act="manage" data-id="${esc(c.id)}" aria-label="Set a due date for ${esc(c.prospect)}">Set a date</button>`}</dd>` : ''}<dt>Contract</dt><dd class="mute">${usdShort(c.revenue)}</dd></dl><button class="pill line sm" data-act="manage" data-id="${esc(c.id)}" aria-label="Manage ${esc(c.prospect)}">Manage</button></section>`; };
+    const client = (c) => { const [dot, word] = state(c); return `<section class="card client" data-text="${textOf(c)}"><div><b class="name"><i class="dot ${dot}" role="img" aria-label="${word}" title="${word}"></i>${esc(c.prospect)}</b>${c.phone ? `<a class="blue" href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${icon('phone')}${esc(c.phone)}</a>` : ''}${c.email ? `<a href="mailto:${esc(c.email)}">${icon('mail')}${esc(c.email)}</a>` : ''}</div>
+      <div><span class="left num ${over(c) ? 'over' : soon(c) ? 'soon' : ''}">${left(c)}</span><span class="mute">Joined ${day(c.date, full)}${c.ends && months(c) > 0 ? ` · ${plural(months(c), 'month')}` : ''}${c.closer ? ` · closed by ${esc(c.closer)}` : ''}</span></div>
+      <dl class="num"><dt>Cash</dt><dd>${usdShort(C.paid(c))}</dd><dt>Due</dt><dd class="${owed(c) ? 'neg' : ''}">${usdShort(owed(c))}</dd>${owed(c) ? `<dt>Due on</dt><dd>${c.dueOn ? `<span class="${dot === 'red' ? 'neg' : ''}">${day(c.dueOn, full)}</span>` : `<button class="quiet" data-act="manage" data-id="${esc(c.id)}" aria-label="Set a due date for ${esc(c.prospect)}">Set a date</button>`}</dd>` : ''}<dt>Rev</dt><dd class="mute">${usdShort(c.revenue)}</dd></dl><button class="pill line sm" data-act="manage" data-id="${esc(c.id)}" aria-label="Manage ${esc(c.prospect)}">Manage</button></section>`; };
     page(`<h1 class="title">Client Tracker</h1><div class="stats gapt">${card('Active clients', count('Active'), 'signed and running')}${card('Renewing in 30 days', count('Renewing soon'), count('Renewing soon') ? 'time to talk' : 'nothing due yet')}${card('Cash collected', total(C.paid), 'from every client here, after refunds')}${card('Still owed', total(owed), count('Owing') ? `by ${count('Owing')} ${count('Owing') === 1 ? 'client' : 'clients'}` : 'everyone is paid up')}</div>
       <div class="row head bar">${search('Search a name, email or phone')}<div class="tools">${Object.keys(tabs).map((k) => `<button class="pill ${k === trackTab ? 'chip' : 'line'}" data-act="track" data-k="${k}" aria-pressed="${k === trackTab}">${k} <em>${count(k)}</em></button>`).join('')}</div></div>
       ${list.length ? `<div class="clientlist">${list.map(client).join('')}</div><p class="empty miss" hidden>Nobody matches that search.</p>` : `<p class="empty">${all.length ? 'Nobody in this list.' : 'No clients yet. Every closed call shows up here.'}</p>`}`);
   };
   ACT.track = (d) => { trackTab = d.k; render(); };
   const KINDS = { new: 'New cash', deposit: 'Deposit', remainder: 'Remaining balance', refund: 'Refund' };
-  const BADLINK = 'The contract link must start with https://';
+  // Cash, due and rev always add up: changing one fills in another.
+  const cents = (n) => Math.round(n * 100) / 100, HAND = 'Changed by hand';
+  document.addEventListener('input', (e) => {
+    const k = e.target.dataset?.square; if (!k) return;
+    const f = e.target.form.elements, n = (x) => amount(f[x].value); if (n(k) == null) return;
+    if (k === 'due') { if (n('rev') != null) f.cash.value = cents(Math.max(0, n('rev') - n('due'))); } else if (n('rev') != null && n('cash') != null) f.due.value = cents(Math.max(0, n('rev') - n('cash')));
+    f.dueOn.closest('label').hidden = !(n('due') > 0); f.paidOn.closest('label').hidden = n('cash') === +f.cash.defaultValue;
+  });
   ACT.manage = (d) => {
-    const c = db.calls.find((x) => x.id === d.id), seen = callsFor(c.offer).find((x) => x.id === c.id), rest = Math.max(0, seen.revenue - C.paid(seen));
-    const when = rest ? `<label class="wide">The remaining ${usdShort(rest)} is due on<input type="date" name="dueOn" value="${c.dueOn || ''}" autofocus></label>` : '', dueOn = (f) => (rest ? { dueOn: f.get('dueOn') } : {});
-    if (ready(c.offer).length) {
-      const paid = [...seen.payments].sort((a, b) => a.date.localeCompare(b.date));
-      return openDialog(c.prospect, `<div class="wide">${paid.map((p) => `<div class="kv"><span>${day(p.date)} · ${p.kind === 'refund' ? 'Refund' : PAY[p.source].name}</span><b class="num">${p.kind === 'refund' ? '−' : ''}${usd(p.amount)}</b></div>`).join('') || '<p class="mute">No payment matches this person yet. If they paid with a different email, the king admin can match it on Integrations.</p>'}</div>
-        ${when}<label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label><label class="wide">Contract link<input name="contract" type="url" value="${esc(c.contract || '')}" placeholder="Paste a link to the signed contract"></label>`, (f) => { const contract = f.get('contract').trim(); if (contract && !safeUrl(contract)) return BADLINK; if (!saveCall({ ...c, ...dueOn(f), ends: f.get('ends'), contract })) return 'Not saved.'; });
-    }
-    openDialog(c.prospect, `<div class="wide">${c.payments.map((p, i) => `<div class="kv"><span>${day(p.date)} · ${KINDS[p.kind]}</span><span><b class="num">${p.kind === 'refund' ? '−' : ''}${usd(p.amount)}</b> ${p.atCall ? '' : `<button type="button" class="quiet" data-act="delpay" data-id="${esc(c.id)}" data-i="${i}">Remove</button>`}</span></div>`).join('') || '<p class="mute">No payments yet.</p>'}</div>
-      ${when}<label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label><label class="wide">Contract link<input name="contract" type="url" value="${esc(c.contract || '')}" placeholder="Paste a link to the signed contract"></label>
-      <label>Add a payment ($)<input name="amount" inputmode="decimal"></label><label>Paid on<input type="date" name="date" value="${today()}" max="${today()}"></label>
-      <label class="wide">Type<select name="kind">${['remainder', 'deposit', 'new', 'refund'].map((k) => `<option value="${k}">${KINDS[k]}</option>`).join('')}</select></label>`, (f) => {
-      const n = amount(f.get('amount')), date = f.get('date'), contract = f.get('contract').trim();
-      if (contract && !safeUrl(contract)) return BADLINK;
+    const c = db.calls.find((x) => x.id === d.id), seen = callsFor(c.offer).find((x) => x.id === c.id), auto = ready(c.offer).length, was = { cash: cents(C.paid(seen)), rev: cents(seen.revenue) }; was.due = cents(Math.max(0, was.rev - was.cash));
+    const list = seen.payments.map((p, i) => ({ i, ...p })).sort((x, y) => x.date.localeCompare(y.date)), word = (p) => (p.byHand ? HAND : p.kind === 'refund' ? 'Refund' : auto ? PAY[p.source].name : KINDS[p.kind]), less = (p) => p.kind === 'refund' || p.amount < 0;
+    const money = (k, l) => `<label>${l} ($)<input name="${k}" data-square="${k}" inputmode="decimal" value="${was[k]}"></label>`;
+    openDialog(c.prospect, `<div class="wide">${list.map((p) => `<div class="kv"><span>${day(p.date)} · ${word(p)}</span><span><b class="num">${less(p) ? '−' : ''}${usd(Math.abs(p.amount))}</b>${p.byHand || (!auto && !p.atCall) ? ` <button type="button" class="quiet" data-act="delpay" data-id="${esc(c.id)}" data-i="${p.i}">Remove</button>` : ''}</span></div>`).join('') || `<p class="mute">${auto ? 'No payment matches this person yet. If they paid another way, change Cash below.' : 'No payments yet.'}</p>`}</div>
+      ${money('cash', 'Cash')}${money('due', 'Due')}${money('rev', 'Rev')}<label hidden>Cash changed on<input type="date" name="paidOn" value="${today()}" max="${today()}"></label>
+      <label class="wide" ${was.due ? '' : 'hidden'}>Due on<input type="date" name="dueOn" value="${c.dueOn || ''}"></label><label class="wide">Renews or ends on<input type="date" name="ends" value="${c.ends || ''}"></label>
+      ${auto ? '' : `<label>Add a payment ($)<input name="amount" inputmode="decimal"></label><label>Paid on<input type="date" name="date" value="${today()}" max="${today()}"></label>
+      <label class="wide">Type<select name="kind">${['remainder', 'deposit', 'new', 'refund'].map((k) => `<option value="${k}">${KINDS[k]}</option>`).join('')}</select></label>`}`, (f) => {
+      const now = Object.fromEntries(['cash', 'due', 'rev'].map((k) => [k, f.get(k).trim() ? amount(f.get(k)) : null])), moved = now.cash !== was.cash, n = auto ? 0 : amount(f.get('amount')), date = f.get('date');
+      if (Object.values(now).includes(null)) return 'Cash, due and rev must be numbers of 0 or more.';
+      if (moved && now.cash > now.rev) return 'Cash can’t be more than rev. Change rev as well.';
+      if (cents(Math.max(0, now.rev - now.cash)) !== cents(now.due)) return 'Cash and due have to add up to rev.';
+      if (moved && (!f.get('paidOn') || f.get('paidOn') > today())) return 'Pick the day the cash changed, up to today.';
       if (n == null) return 'The payment must be a number above 0.';
+      if (n && moved) return 'Change Cash or add a payment, not both.';
       if (n && (!date || date > today())) return 'Pick a payment date up to today.';
-      if (n && f.get('kind') === 'refund' && n > C.paid(c)) return `You can’t refund more than the ${usd(C.paid(c))} they’ve paid.`;
-      if (!saveCall({ ...c, ...dueOn(f), ends: f.get('ends'), contract, payments: n ? [...c.payments, { date, amount: n, kind: f.get('kind') }] : c.payments })) return 'Not saved.';
+      if (n && f.get('kind') === 'refund' && n > was.cash) return `You can’t refund more than the ${usd(was.cash)} they’ve paid.`;
+      let payments = c.payments;
+      if (moved) { // what counts today is kept, and the difference goes on top
+        const first = !seen.payments.some((p) => p.amount > 0 && p.kind !== 'refund'), kept = auto ? [...c.payments.filter((p) => !p.byHand), ...seen.payments.filter((p) => p.byHand).map((p) => ({ date: p.date, amount: p.amount, kind: p.kind, byHand: true }))] : c.payments;
+        payments = [...kept, { date: f.get('paidOn'), amount: cents(now.cash - was.cash), kind: first ? (c.plan === 'deposit' ? 'deposit' : 'new') : 'remainder', byHand: true }];
+      }
+      if (n) payments = [...payments, { date, amount: n, kind: f.get('kind') }];
+      if (!saveCall({ ...c, revenue: now.rev === was.rev ? c.revenue : now.rev, dueOn: f.get('dueOn') || '', ends: f.get('ends'), payments })) return 'Not saved.';
     });
   };
   ACT.delpay = (d) => { const c = db.calls.find((x) => x.id === d.id); if (confirm('Remove this payment?') && saveCall({ ...c, payments: c.payments.filter((p, i) => i !== +d.i) })) { render(); ACT.manage(d); } };

@@ -49,7 +49,7 @@ function merge(b, kind, record, now, last) {
 
 // ---------- booked calls ----------
 // A call marked as a no-show only because it had no recording. Anything firmer replaces it: a late recording, a cancellation, a new time or a person.
-const MISSED = 'Missed', unmiss = (b, c) => { if (c.auto !== MISSED) return; c.outcome = null; delete c.auto; delete c.summary; b.touch('calls', c.id); };
+const MISSED = 'Missed', unmiss = (b, c) => { if (c.rebook) { const z = b.calls.get(c.nextId); part(b, c); if (c.outcome !== 'Cancelled') { c.outcome = null; delete c.auto; delete c.summary; } if (z && !z.movedFrom) z.type = typeOf(b, z); return; } if (c.auto !== MISSED) return; c.outcome = null; delete c.auto; delete c.summary; b.touch('calls', c.id); };
 // Who a call belongs to, and why: they booked it, spoke to the person, or dialled them. Booking it beats the other two. What someone picked by hand stays, even "no setter".
 function claim(b, call, name, how) {
   if (!call || !name || call.setBy === 'hand' || (call.setter && !(how === 'booked' && ['spoke', 'dialled'].includes(call.setBy)))) return;
@@ -59,6 +59,36 @@ const setterOf = (b, u) => { const p = rep(b.team, u); return p?.role === 'sette
 const fresh = (b, id, o) => ({ id, offer: b.offer, prospect: '', email: '', phone: '', date: '', time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: '', ...o });
 const typeOf = (b, c) => ([...b.calls.values()].some((x) => x.id !== c.id && same(x, c) && took(x) && starts(x) < starts(c)) ? 'second' : 'first');
 const closerOf = (b, who) => { const p = rep(b.team, who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
+// Two bookings by one person: the same email, or the same phone when one of them has no email.
+const person = (a, b) => (low(a.email) && low(b.email) ? low(a.email) === low(b.email) : same(a, b));
+// Someone who books again has moved their call, unless the first one took place: then it is a 2nd call.
+// rebook holds what the first call said before, and first what the new one said, so the pair can be taken apart again.
+function part(b, a) {
+  const z = b.calls.get(a.nextId), { outcome, auto, summary } = a.rebook;
+  Object.assign(a, { outcome, ...(auto ? { auto } : {}), ...(summary ? { summary } : {}) }); for (const k of ['rebook', 'nextId', 'movedTo']) delete a[k]; b.touch('calls', a.id);
+  if (z?.movedFrom === a.id) { Object.assign(z, { bookedOn: z.first?.bookedOn || z.bookedOn }); delete z.movedFrom; delete z.first; z.type = typeOf(b, z); b.touch('calls', z.id); }
+}
+function rebooked(b, now = Date.now()) {
+  const all = [...b.calls.values()].filter((c) => c.date && (c.email || tel(c.phone)));
+  for (const a of all) if (a.rebook) { const z = b.calls.get(a.nextId); if (!z || (z.outcome === 'Cancelled' && !z.nextId)) part(b, a); else if (a.movedTo.date !== z.date || a.movedTo.time !== z.time) { a.movedTo = { date: z.date, time: z.time }; b.touch('calls', a.id); } }
+  const booked = (c) => c.first?.bookedOn || c.bookedOn || '';
+  for (const z of [...all].sort((x, y) => (starts(x) < starts(y) ? -1 : 1))) {
+    if (z.movedFrom || (z.outcome === 'Cancelled' && !z.nextId) || (z.outcome === 'Rescheduled' && !z.nextId)) continue;
+    const from = all.filter((a) => {
+      if (a === z || a.nextId || a.apart || a.payments.length || starts(a) === starts(z) || !person(a, z)) return false;
+      if (booked(a) === booked(z) ? starts(a) > starts(z) : booked(a) > booked(z)) return false; // the one booked first is the one that moved
+      if (starts(z) < starts(a) && (z.outcome || startOf(z) < now)) return false; // a call after one that has been is a follow-up
+      return a.outcome ? ['Cancelled', 'Rescheduled', 'No-Show'].includes(a.outcome) : !a.recording && (startOf(a) > now || booked(z) < a.date); // one that has begun may have taken place, so it waits for its result
+    }).sort((x, y) => !!x.outcome - !!y.outcome || (starts(x) < starts(y) ? 1 : -1))[0];
+    if (!from) continue;
+    const a = from; a.rebook = { outcome: a.outcome, ...(a.auto ? { auto: a.auto } : {}), ...(a.summary ? { summary: a.summary } : {}) };
+    z.first = { bookedOn: z.bookedOn }; Object.assign(z, { movedFrom: a.id, bookedOn: a.bookedOn, type: a.type }); Object.assign(a, { nextId: z.id, movedTo: { date: z.date, time: z.time } });
+    // A no-show who books again on a later day still didn't show, and so does one a person marked.
+    if (a.outcome !== 'No-Show' || (a.auto && booked(z) <= a.date)) { a.outcome = 'Rescheduled'; delete a.auto; delete a.summary; }
+    if (a.setter && !z.setter && !z.setBy) Object.assign(z, { setter: a.setter, ...(a.setBy ? { setBy: a.setBy } : {}) });
+    b.touch('calls', a.id); b.touch('calls', z.id);
+  }
+}
 function meetings(b, list) {
   const taken = new Set([...b.known].filter(([k]) => k.startsWith('call:')).map(([, v]) => v.to)), at = (ref) => b.calls.get(b.known.get('call:' + ref)?.to);
   for (const m of [...list].sort((x, y) => x.at - y.at)) {
@@ -86,6 +116,7 @@ function meetings(b, list) {
     if (a.setter && !z.setter && !z.setBy) Object.assign(z, { setter: a.setter, ...(a.setBy ? { setBy: a.setBy } : {}) }); // a moved call stays with its setter
     b.touch('calls', a.id); b.touch('calls', z.id);
   }
+  rebooked(b);
 }
 // Takes out calls from events that are no longer ticked, unless someone has worked on them. Ticking the event again brings them back.
 function unpick(b, refs) {
@@ -186,7 +217,7 @@ function matchRecordings(b, calendar) {
       const day = dayOf(r.at), clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(r.at), far = (c) => (mins(c) == null ? 0 : Math.abs(mins(c) - mins({ time: clock })));
       const names = r.guests.map((g) => low(g.name)).filter(Boolean), title = low(r.title);
       call = [...b.calls.values()].filter((c) => c.date === day && !linked.has(c.id) && (r.guests.some((g) => same(g, c)) || (far(c) <= 90 && c.time && low(c.prospect).includes(' ') && (names.includes(low(c.prospect)) || title.includes(low(c.prospect)))))).sort((x, y) => far(x) - far(y))[0];
-      if (!call) { const near = [...b.calls.values()].filter((c) => c.date === day && c.time && !linked.has(c.id) && !['Cancelled', 'Rescheduled'].includes(c.outcome) && far(c) <= 15 && isBy(b, r.by, c)); if (near.length === 1) call = near[0]; } // that closer, at that time, and only one booking it could be
+      if (!call) { const near = [...b.calls.values()].filter((c) => c.date === day && c.time && !linked.has(c.id) && (c.rebook ? c.rebook.outcome !== 'Cancelled' : !['Cancelled', 'Rescheduled'].includes(c.outcome)) && far(c) <= 15 && isBy(b, r.by, c)); if (near.length === 1) call = near[0]; } // that closer, at that time, and only one booking it could be
       if (call) { unmiss(b, call); linked.add(call.id); b.known.set(k, { ...r, call: call.id }); if (r.url && !call.recording) { call.recording = r.url; b.touch('calls', call.id); } }
     }
     const given = call ? !!call.outcome : calendar ? r.found < Date.now() - KEEP : !r.guests.length;
@@ -207,6 +238,7 @@ function noShows(b, { from, began, seen }) {
     b.known.set(ref, { at }); Object.assign(c, { outcome: 'No-Show', auto: MISSED, summary: 'Fathom has no recording of this call.' }); b.touch('calls', c.id);
   }
   for (const [k, v] of b.known) if (k.startsWith('miss:') && v.at < Date.now() - 4 * WEEKS) b.known.delete(k);
+  rebooked(b);
 }
 // Logs what Claude read. A call someone already logged is left alone.
 function logCall(b, ref, r) {
@@ -222,6 +254,6 @@ function logCall(b, ref, r) {
   if (call.outcome) return;
   const closed = r.outcome === 'Closed';
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
-  b.touch('calls', call.id);
+  b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { open, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };

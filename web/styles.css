@@ -69,7 +69,7 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .delta{display:inline-block;font-size:12px;font-weight:600;padding:2px 7px;border-radius:7px;border:1px solid var(--green-line);background:var(--green-bg);color:var(--green);vertical-align:2px}
 .delta.down{border-color:var(--red-line);background:var(--red-bg);color:var(--red)}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line);color:var(--mid)}
-.kv b{font-weight:600;color:var(--ink)}
+.kv b{font-weight:600;color:var(--ink)}.kv b+.quiet{margin-left:10px}
 .kv:last-child{padding-bottom:0}
 .scroll{overflow-x:auto;padding:8px}
 table{width:100%;border-collapse:collapse}

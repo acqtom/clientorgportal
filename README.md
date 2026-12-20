@@ -51,6 +51,8 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - The Dashboard shows this month’s cash against a target the king admin sets: run rate, on track or not, and what is needed a day. The target stays until it is changed.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
 - People are matched to the Team page by email, then name.
+- Someone who books again under the same email (or the same phone, when one booking has no email) has rescheduled, unless their first call took place: then it is a 2nd call. A no-show who books again the same day counts as rescheduled; on a later day the no-show stands.
+- In Client Tracker, cash, due and rev can be changed by hand. Cash added by hand only fills what is still owed, so the same payment arriving later isn't counted twice.
 - What someone typed always wins: an update only changes a field that is empty or still holds the last value that service sent. Deleted calls stay deleted.
 - Disconnecting a payment service removes its payments. Disconnecting anything else keeps what it brought in.
 
