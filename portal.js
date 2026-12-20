@@ -151,7 +151,7 @@ const member = async (id) => { const u = await one('SELECT * FROM users WHERE id
 const ownerOnly = {
   connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b),
   async setup() { return connections.isSetUp() ? { ready: true } : { ready: false, value: crypto.randomBytes(32).toString('base64url') }; },
-  async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined FROM users ORDER BY role='owner' DESC, name")).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
+  async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined, EXISTS(SELECT 1 FROM invites WHERE user_id=users.id AND expires>$1) AS open FROM users ORDER BY role='owner' DESC, name", Date.now())).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
   async invite(b, req) {
     const u = { id: crypto.randomUUID(), name: text(b.name, 60), email: text(b.email, 200).toLowerCase() }, offers = await clientIds(b.offers);
     need(u.name, 'Add their name.'); need(isEmail(u.email), 'Enter a valid email address.');

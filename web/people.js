@@ -7,6 +7,38 @@
   const send = async (name, body) => { try { return await api(name, body); } catch (e) { return { error: e.message }; } };
   const find = (d) => people.find((p) => p.id === d.id);
 
+  // ---------- logins on a client's Team page ----------
+  const same = (a, b) => !!a && String(a).trim().toLowerCase() === String(b || '').trim().toLowerCase(), login = (p) => people.find((x) => same(x.email, p.email));
+  const status = (u) => (u.joined ? ['green', 'Active'] : u.open ? ['amber', 'Pending'] : ['red', 'Invite expired']);
+  function cell(o, p, i) {
+    const u = p.email && login(p), say = (dot, text) => `<i class="dot ${dot}"></i>${text}`, act = (label, what) => ` <button class="quiet blue" data-act="teaminvite" data-offer="${esc(o.id)}" data-i="${i}" aria-label="${what} ${esc(p.name)}">${label}</button>`;
+    if (!p.email) return '<span class="mute">Add their email</span>';
+    if (!u) return say('grey', 'Not invited') + act('Invite', 'Invite');
+    if (u.role === 'owner') return say('green', 'Active');
+    if (!u.offers.includes(o.id)) return say('grey', 'No access') + act('Give access', 'Give access to');
+    return say(...status(u)) + (u.joined ? '' : act('Resend', 'Resend the invite to'));
+  }
+  const refresh = async () => { const r = await send('people', {}); if (r.people) people = r.people; return r.error; };
+  // Gives someone a login for this client: a new invite, another email if they haven't joined, or just access if they already have one.
+  async function letIn(offer, p) {
+    const error = await refresh(); if (error) return { error };
+    const u = login(p); if (u?.role === 'owner') return { joined: true };
+    if (!u) return send('invite', { name: p.name, email: p.email, offers: [offer] });
+    if (!u.offers.includes(offer)) { const r = await send('access', { id: u.id, offers: [...u.offers, offer] }); if (r.error) return r; }
+    return u.joined ? { joined: true } : send('link', { id: u.id });
+  }
+  const told = (p, r) => { if (r.joined) alert(`${p.name} already has a login, so they can now see this client. No email was needed.`); else showLink(r.problem ? 'Invite ready' : 'Invite sent', p.name, r); };
+  window.People = {
+    cell, letIn, told,
+    async fill(o) { const at = $('[data-team]'), error = await refresh(); if (!at?.isConnected) return; at.querySelectorAll('[data-login]').forEach((td) => { td.innerHTML = error ? '<span class="mute">Couldn’t check</span>' : cell(o, o.team[+td.dataset.login], +td.dataset.login); }); },
+    sees: (offer, p) => { const u = login(p); return !!u && u.role !== 'owner' && u.offers.includes(offer); },
+    async letOut(offer, p) { const u = login(p); return (await send('access', { id: u.id, offers: u.offers.filter((x) => x !== offer) })).error; },
+  };
+  ACT.teaminvite = async (d, b) => {
+    const p = db.clients.find((o) => o.id === d.offer).team[+d.i]; b.disabled = true; b.textContent = 'Sending…';
+    const r = await letIn(d.offer, p); render(); if (r.error) alert(r.error); else told(p, r);
+  };
+
   pages.people = ['People', async () => {
     const el = $('.page');
     el.innerHTML = `<div class="row head"><h1 class="title">People</h1><button class="pill main" data-act="invite">${icon('plus')}Invite someone</button></div><p class="mute">Only people on this list can sign in. They get an email with a link to create their password. Members can log calls, leads and numbers for the clients you pick. Only you can change setup or invite people.</p><section class="card scroll gapt list"><p class="empty">Loading…</p></section>
@@ -16,7 +48,7 @@
     if (r.error) { $('.list', el).innerHTML = `<p class="empty">${esc(r.error)}</p>`; return; }
     people = r.people;
     const names = (p) => p.offers.map((id) => db.clients.find((o) => o.id === id)?.name).filter(Boolean).join(', ');
-    $('.list', el).innerHTML = `<table><thead><tr><th>Name</th><th class="l">Email</th><th class="l">Access</th><th class="l">Status</th><th></th></tr></thead><tbody>${people.map((p) => { const king = p.role === 'owner'; return `<tr><td><b>${esc(p.name)}</b></td><td class="l">${esc(p.email)}</td><td class="l wrap">${king ? '<span class="tag blue">King admin</span>' : esc(names(p)) || '<em class="mute">No clients yet</em>'}</td><td class="l"><i class="dot ${p.joined ? 'green' : 'amber'}"></i>${p.joined ? 'Active' : 'Invited'}</td><td>${king ? '' : `<div class="tools end"><button class="quiet" data-act="access" data-id="${p.id}">Change access</button><button class="quiet" data-act="newlink" data-id="${p.id}">${p.joined ? 'Reset password' : 'New link'}</button><button class="quiet danger2" data-act="unperson" data-id="${p.id}">Remove</button></div>`}</td></tr>`; }).join('')}</tbody></table>`;
+    $('.list', el).innerHTML = `<table><thead><tr><th>Name</th><th class="l">Email</th><th class="l">Access</th><th class="l">Status</th><th></th></tr></thead><tbody>${people.map((p) => { const king = p.role === 'owner'; return `<tr><td><b>${esc(p.name)}</b></td><td class="l">${esc(p.email)}</td><td class="l wrap">${king ? '<span class="tag blue">King admin</span>' : esc(names(p)) || '<em class="mute">No clients yet</em>'}</td><td class="l"><i class="dot ${status(p)[0]}"></i>${status(p)[1]}</td><td>${king ? '' : `<div class="tools end"><button class="quiet" data-act="access" data-id="${p.id}">Change access</button><button class="quiet" data-act="newlink" data-id="${p.id}">${p.joined ? 'Reset password' : 'New link'}</button><button class="quiet danger2" data-act="unperson" data-id="${p.id}">Remove</button></div>`}</td></tr>`; }).join('')}</tbody></table>`;
   }];
 
   // The server emails the link. It is shown here too, in case the email can't be sent or goes missing.

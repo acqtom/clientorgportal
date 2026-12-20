@@ -141,9 +141,9 @@ function credit(b) {
   }
 }
 // Calls nobody has claimed, so the CRM can be asked who has been dialling that person. A call that has begun is asked about once more, then left.
-const CLAIM = 14;
+const CLAIM = 14, PAST = 60; // days ahead, and days back
 const startOf = (c) => wall(`${c.date}T${c.time || '23:59'}:00`);
-const unclaimed = (b, today, after) => [...b.calls.values()].filter((c) => !c.setter && c.setBy !== 'hand' && c.id > after && (c.email || tel(c.phone)) && c.date >= C.addDays(today, -CLAIM) && c.date <= C.addDays(today, CLAIM) && !b.known.get('claim:' + c.id)?.done).sort((x, y) => (x.id < y.id ? -1 : 1));
+const unclaimed = (b, today, after) => [...b.calls.values()].filter((c) => !c.setter && c.setBy !== 'hand' && c.id > after && (c.email || tel(c.phone)) && c.date >= C.addDays(today, -PAST) && c.date <= C.addDays(today, CLAIM) && !b.known.get('claim:' + c.id)?.done).sort((x, y) => (x.id < y.id ? -1 : 1));
 // asked: [{ id, contact, dials }]. The last setter to dial before it was booked gets it, or else the first to dial after. Someone who got through comes before someone who didn't.
 function dialled(b, asked, now) {
   for (const { id, contact, dials } of asked) {
@@ -152,7 +152,7 @@ function dialled(b, asked, now) {
     claim(b, c, (before.find((d) => d.answered) || before[0] || mine.at(-1))?.by, 'dialled');
     b.known.set('claim:' + id, { at: startOf(c), ...(contact ? { contact } : {}), ...(startOf(c) < now ? { done: true } : {}) });
   }
-  for (const [k, v] of b.known) if (k.startsWith('claim:') && v.at < now - 2 * CLAIM * 864e5) b.known.delete(k);
+  for (const [k, v] of b.known) if (k.startsWith('claim:') && v.at < now - (PAST + 15) * 864e5) b.known.delete(k);
 }
 // Daily numbers follow the same rule as fields. Zeros are saved only to correct an earlier number.
 async function numbers(q, offer, service, list) {

@@ -462,3 +462,6 @@ select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,butto
 .in[data-k=discord]{width:130px}
 .owner{display:block;width:fit-content;max-width:190px;margin:3px 0 0 -4px;padding:1px 4px;border:0;border-radius:6px;background:transparent;color:var(--mid);font-size:12.5px;cursor:pointer;field-sizing:content;text-decoration:none}.owner:hover,.owner:focus-visible{background:var(--field)}.owner.none{color:var(--blue-ink)}.owner option{color:var(--ink);background:var(--card)}
 .tally.duo{grid-template-columns:repeat(2,minmax(0,1fr))}
+.login{white-space:nowrap}.login .quiet{margin-left:8px}.login .blue{color:var(--blue-ink)}
+@media(max-width:640px){.inline[data-form=member]{flex-wrap:wrap}.inline[data-form=member] input{flex:1 1 100%}}
+table[data-team] td,table[data-team] th{padding-left:9px;padding-right:9px}table[data-team] .in[type=email]{width:170px}table[data-team] .short{width:58px}

@@ -5,7 +5,7 @@ An agency home plus a full workspace for each client, behind an invite-only sign
 - Online: Vercel deploys `main` to https://org.paidcoaching.com. See Hosting.
 - On a computer: `npm install`, then `npm start` (Node 24 or newer) and open http://localhost:4100. It keeps its own separate data in `data/`.
 - The first start on an empty database creates the king admin from `OWNER_NAME`, `OWNER_EMAIL` and `OWNER_PASSWORD`. They are ignored after that. Never commit them.
-- Invite people on the People page. They get an email with a one-time link and choose their own password.
+- Add someone on a client's Team page, or invite them on the People page. They get an email with a one-time link and choose their own password. Team shows each login as Pending until they do, then Active. Removing someone from a team also closes that client to their login.
 - Add a client with the + in the left bar. Rename, add a picture, manage the team or delete on the client's Team page.
 - `web/config.js` holds the brand, timezones and playbook links.
 - Test the maths, sign-in and access rules: `npm test`
@@ -74,6 +74,7 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - If two people edit the same record at the same moment, the last save wins.
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
+- A calendar's first update brings in booked calls from the last 60 days, so payments already in the processor find their call and setter.
 - Services are read, and Discord posts sent, while someone has the portal open, every ten minutes. With it closed, Vercel opens `/api/tick` at about 5 PM and 7 PM Eastern (on the Hobby plan, up to an hour late). To keep everything running all day, have a free service such as cron-job.org open `https://org.paidcoaching.com/api/tick` every ten minutes.
 - The first connection goes back two weeks (Fathom four days, payments to the start).
 - Transcripts are sent to Claude to be read and are not stored in the portal. Claude's one or two sentence summary is.

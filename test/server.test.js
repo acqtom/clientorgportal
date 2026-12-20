@@ -63,6 +63,7 @@ test('sign-in, invites and access', async (t) => {
   for (const n of ['people', 'invite', 'link', 'access', 'remove']) assert.equal((await post(n, {}, rep)).status, 403, n);
 
   // access, removal, deleting a client
+  const { joined, open } = (await post('people', {}, boss)).body.people.find((p) => p.email === 'lost@x.co'); assert.deepEqual([joined, open], [false, true], 'invited, and the link still works');
   const people = (await post('people', {}, boss)).body.people, id = people.find((p) => p.email === 'rep@x.co').id, king = people.find((p) => p.role === 'owner').id;
   assert.ok(!JSON.stringify(people).includes('password'));
   assert.equal((await post('remove', { id: king }, boss)).status, 400);

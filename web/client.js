@@ -473,26 +473,38 @@ Read it all before you're considered onboarded.
   const setClient = (id, change) => put('clients', db.clients.map((o) => (o.id === id ? { ...o, ...change } : o)));
   clientPages.team = (o) => {
     const last = (p) => callsFor(o.id).filter((c) => c.outcome && c[p.role] === p.name).map((c) => c.date).sort().at(-1);
-    const row = (p, i) => `<tr><td>${esc(p.name)}</td><td class="l"><select class="in" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="role" aria-label="Role for ${esc(p.name)}"><option value="closer">Closer</option><option value="setter" ${p.role === 'setter' ? 'selected' : ''}>Setter</option></select></td><td class="l"><input class="in" type="email" value="${esc(p.email || '')}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="email" placeholder="Email" aria-label="Email for ${esc(p.name)}"></td><td class="l"><input class="in short" inputmode="decimal" value="${p.rate ?? ''}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="rate" placeholder="0" aria-label="Commission percent for ${esc(p.name)}"> %</td><td class="l"><input class="in" inputmode="numeric" value="${esc(p.discord || '')}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="discord" size="13" placeholder="To tag them" aria-label="Discord ID for ${esc(p.name)}"></td><td class="l mute">${last(p) ? day(last(p)) : 'No calls logged yet'}</td><td><button class="quiet" data-act="delmember" data-offer="${o.id}" data-i="${i}" aria-label="Remove ${esc(p.name)}">Remove</button></td></tr>`;
+    const row = (p, i) => `<tr><td>${esc(p.name)}</td><td class="l"><select class="in" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="role" aria-label="Role for ${esc(p.name)}"><option value="closer">Closer</option><option value="setter" ${p.role === 'setter' ? 'selected' : ''}>Setter</option></select></td><td class="l"><input class="in" type="email" value="${esc(p.email || '')}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="email" placeholder="Email" aria-label="Email for ${esc(p.name)}"></td><td class="l login" data-login="${i}">${window.People.cell(o, p, i)}</td><td class="l"><input class="in short" inputmode="decimal" value="${p.rate ?? ''}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="rate" placeholder="0" aria-label="Commission percent for ${esc(p.name)}"> %</td><td class="l"><input class="in" inputmode="numeric" value="${esc(p.discord || '')}" data-change="member" data-offer="${o.id}" data-i="${i}" data-k="discord" size="13" placeholder="To tag them" aria-label="Discord ID for ${esc(p.name)}"></td><td class="l mute">${last(p) ? day(last(p)) : 'No calls logged yet'}</td><td><button class="quiet" data-act="delmember" data-offer="${o.id}" data-i="${i}" aria-label="Remove ${esc(p.name)}">Remove</button></td></tr>`;
     page(`<h1 class="title">Team</h1><section class="card pad offerbox mb gapt">${badge(o)}<div><label class="mute">Client name<input class="in" value="${esc(o.name)}" data-change="rename" data-offer="${o.id}" maxlength="60"></label><div class="tools"><label class="quiet file">Upload picture<input type="file" accept="image/png,image/jpeg,image/webp" data-change="logo" data-offer="${o.id}"></label>${o.logo ? `<button class="quiet" data-act="nologo" data-offer="${o.id}">Remove picture</button>` : ''}</div></div></section>
-      <section class="card mb"><div class="cardhead"><h3 class="blue">Team</h3></div><div class="cardbody"><form class="inline" data-form="member" data-offer="${o.id}"><input name="name" placeholder="Add someone to the team" aria-label="Name" maxlength="40"><select name="role" aria-label="Role"><option value="closer">Closer</option><option value="setter">Setter</option></select><button class="pill main">Add</button></form></div>
-      ${o.team.length ? `<div class="scroll"><table><thead><tr><th>Name</th><th class="l">Role</th><th class="l">Email</th><th class="l">Commission</th><th class="l">Discord ID</th><th class="l">Last call logged</th><th></th></tr></thead><tbody>${o.team.map(row).join('')}</tbody></table></div><p class="mute cardbody">A Discord ID lets posts tag that person. In Discord, turn on Developer Mode under User Settings, Advanced. Then right-click the person and choose Copy User ID.</p>` : ''}</section>
+      <section class="card mb"><div class="cardhead"><h3 class="blue">Team</h3></div><div class="cardbody"><form class="inline" novalidate data-form="member" data-offer="${o.id}"><input name="name" placeholder="Name" aria-label="Name" maxlength="40"><input name="email" type="email" placeholder="Email" aria-label="Email" maxlength="200"><select name="role" aria-label="Role"><option value="closer">Closer</option><option value="setter">Setter</option></select><button class="pill main">Add and invite</button></form><p class="mute gapt">They get an email with a link to create their password, and can only see ${esc(o.name)}.</p></div>
+      ${o.team.length ? `<div class="scroll"><table data-team><thead><tr><th>Name</th><th class="l">Role</th><th class="l">Email</th><th class="l">Login</th><th class="l">Commission</th><th class="l">Discord ID</th><th class="l">Last call logged</th><th></th></tr></thead><tbody>${o.team.map(row).join('')}</tbody></table></div><p class="mute cardbody">A Discord ID lets posts tag that person. In Discord, turn on Developer Mode under User Settings, Advanced. Then right-click the person and choose Copy User ID.</p>` : ''}</section>
       <section class="card pad row"><div><h2>Delete this client</h2><p class="mute">Removes ${esc(o.name)} and everything logged for them.</p></div><button class="pill line danger2" data-act="delclient" data-offer="${o.id}">Delete client</button></section>`);
+    if (o.team.length) window.People.fill(o);
   };
-  FORMS.member = (f, d) => {
-    const o = clientOf(d.offer), name = f.get('name').trim();
-    if (!name) return;
-    const team = [...o.team, { name, role: f.get('role') }], problem = teamProblem(team);
+  const goodEmail = (e) => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(e), usedEmail = (team, e, but) => team.find((p, i) => i !== but && (p.email || '').toLowerCase() === e.toLowerCase());
+  // Nobody is added unless their invite went through, so a mistyped email can be put right first.
+  FORMS.member = async (f, d) => {
+    const p = { name: f.get('name').trim(), role: f.get('role'), email: f.get('email').trim().toLowerCase() }, team = clientOf(d.offer).team, button = $('[data-form=member] button');
+    if (button.disabled) return;
+    const problem = !p.name ? 'Add their name.' : !goodEmail(p.email) ? 'Add a valid email address for their invite.' : usedEmail(team, p.email) ? `${usedEmail(team, p.email).name} already uses that email.` : teamProblem([...team, p]);
     if (problem) return alert(problem);
-    setClient(d.offer, { team }); render(); $('[data-form=member] input').focus();
+    button.disabled = true; button.textContent = 'Sending…';
+    const r = await window.People.letIn(d.offer, p);
+    if (r.error) { button.disabled = false; button.textContent = 'Add and invite'; return alert(r.error); }
+    setClient(d.offer, { team: [...clientOf(d.offer).team, p] }); render(); window.People.told(p, r);
   };
   CHANGE.member = (v, d) => {
     const val = d.k === 'rate' ? amount(v) : v.trim();
     if (d.k === 'rate' && (val == null || val > 100)) { alert('Commission must be between 0 and 100.'); return render(); }
     if (d.k === 'discord' && val && !/^\d{15,22}$/.test(val)) { alert('A Discord ID is a long number, not a username. Right-click the person in Discord and choose Copy User ID.'); return render(); }
+    if (d.k === 'email' && val && (!goodEmail(val) || usedEmail(clientOf(d.offer).team, val, +d.i))) { alert(goodEmail(val) ? 'Someone else on the team already uses that email.' : 'Enter a valid email address.'); return render(); }
     setClient(d.offer, { team: clientOf(d.offer).team.map((p, i) => (i === +d.i ? { ...p, [d.k]: val } : p)) }); render();
   };
-  ACT.delmember = (d) => { const o = clientOf(d.offer); if (confirm(`Remove ${o.team[+d.i].name} from the team? Their logged calls stay.`)) { setClient(d.offer, { team: o.team.filter((p, i) => i !== +d.i) }); render(); } };
+  ACT.delmember = async (d) => {
+    const o = clientOf(d.offer), p = o.team[+d.i], out = window.People.sees(d.offer, p);
+    if (!confirm(`Remove ${p.name} from the team? Their logged calls stay.${out ? ` Their login will no longer open ${o.name}.` : ''}`)) return;
+    if (out) { const error = await window.People.letOut(d.offer, p); if (error) return alert(error); }
+    setClient(d.offer, { team: clientOf(d.offer).team.filter((x) => x.name !== p.name) }); render();
+  };
   CHANGE.rename = (v, d) => {
     const name = v.trim();
     if (!name || db.clients.some((o) => o.id !== d.offer && o.name.toLowerCase() === name.toLowerCase())) alert(name ? 'You already have a client with that name.' : 'The client needs a name.'); else setClient(d.offer, { name });

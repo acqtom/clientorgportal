@@ -15,7 +15,7 @@ const wanted = (extra, name) => { const words = low(extra.only).split(',').map((
 const picked = (extra, e) => (extra.pick?.length ? extra.pick.some((p) => p.id === e.event_type) : wanted(extra, e.name));
 const meeting = (ref, at, o) => ({ ref, at, date: dayOf(at), time: clockOf(at), outcome: null, email: '', phone: '', ...o });
 const AHEAD = 60; // days of upcoming calls to bring in
-const span = (r) => ({ from: new Date(dayStart(r.from)).toISOString(), to: new Date(dayStart(addDays(r.today, AHEAD))).toISOString() });
+const span = (r) => ({ from: new Date(dayStart(r.back || r.from)).toISOString(), to: new Date(dayStart(addDays(r.today, AHEAD))).toISOString() });
 const through = (r, at) => (at.day < r.today ? { step: 'day', day: addDays(at.day, 1) } : { step: 'hand', after: '' });
 const bounds = (day) => [new Date(dayStart(day)).toISOString(), new Date(dayStart(addDays(day, 1)) - 1).toISOString()];
 const CONVERSATION = 60; // seconds: shorter calls aren't worth reading for a handoff

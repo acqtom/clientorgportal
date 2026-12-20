@@ -113,6 +113,8 @@ async function step(c, s, ctx, at, state, done) {
   if (alive && found.hand) await post(c.offer, found.hand.call).catch((e) => { if (!(e instanceof Stop)) throw e; }); // the problem is shown on the Slack or Discord row
   return { next, alive };
 }
+// Booked calls go back further, once, because a payment processor brings in its whole history and each payment needs its call.
+const BACK = 60;
 // The first update goes back two weeks, or as far as the service says. Later ones look again at the last few days, and further if nobody had the portal open.
 function range(state, days = 14) {
   const today = dayOf(Date.now()), back = (n) => addDays(today, -n), last = state.seen && addDays(dayOf(state.seen), -1);
@@ -123,14 +125,15 @@ async function update(c) {
   const s = SERVICES[c.service], state = JSON.parse(c.state), pay = isPay(c.service), stop = Date.now() + 15000;
   state.began ||= Date.now();
   if (s.reach && !state.seen && state.range?.from < addDays(dayOf(Date.now()), -s.reach)) { delete state.range; delete state.at; } // a first update that began further back starts again
-  if (!pay) state.range ||= range(state, s.reach);
+  if (!pay && !state.range) { state.range = range(state, s.reach); if (CALENDARS.includes(c.service) && !state.deep) state.range.back = addDays(state.range.today, -BACK); }
   let at = state.at || (pay ? START : s.first(state.range));
-  const done = pay ? { since: state.began - OVERLAP } : { seen: state.began };
+  const done = pay ? { since: state.began - OVERLAP } : { seen: state.began, ...(state.deep ? { deep: true } : {}) };
   try {
     const ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} };
     if (!pay) {
       const on = new Map((await all('SELECT service, state FROM connections WHERE offer=$1', c.offer)).map((x) => [x.service, x.state])), first = CALENDARS.find((x) => on.has(x));
       ctx.calendar = CALENDARS.includes(c.service) ? first === c.service : !!first; // booked calls come from one calendar only, so none is added twice
+      if (ctx.calendar && state.range.back) done.deep = true;
       ctx.calendarSeen = first ? JSON.parse(on.get(first)).seen || 0 : 0;
     }
     do {
@@ -145,7 +148,7 @@ async function update(c) {
       await run("UPDATE connections SET error=$1 WHERE offer=$2 AND service='claude'", e.message, SHARED); await keep(c, done, true, async () => false); return { more: false };
     }
     // A saved place can go stale between updates. The next try starts this update over.
-    await run('UPDATE connections SET error=$1, state=$2 WHERE id=$3', e.message, !pay && [400, 404, 410, 422].includes(e.code) ? JSON.stringify({ seen: state.seen }) : (await one('SELECT state FROM connections WHERE id=$1', c.id))?.state ?? '{}', c.id);
+    await run('UPDATE connections SET error=$1, state=$2 WHERE id=$3', e.message, !pay && [400, 404, 410, 422].includes(e.code) ? JSON.stringify({ seen: state.seen, ...(state.deep ? { deep: true } : {}) }) : (await one('SELECT state FROM connections WHERE id=$1', c.id))?.state ?? '{}', c.id);
     return { more: false, error: e.message };
   }
 }
