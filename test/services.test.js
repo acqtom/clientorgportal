@@ -206,6 +206,20 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     assert.match((await connect('vturb', 'vturb-good', {})).body.error, /Main VSL, Thanks video/); await good('vturb', 'vturb-good', { video: 'main', confirm: 'Thanks video' }); await run('vturb'); assert.deepEqual([await f('VSL', 'vslVisits'), await f('VSL', 'play'), await f('VSL', 'engage'), await f('VSL', 'confirm')], [200, 50, 45.5, 80]);
   });
 
+  await t.test('a Discord channel for each kind of update', async () => {
+    const hook = (n) => `https://discord.com/api/webhooks/${n}${'0'.repeat(16)}/` + 'b'.repeat(60), to = (n) => S.posts.filter((p) => p[0].includes(`/${n}${'0'.repeat(16)}/`)).map((p) => p[1]); S.posts.length = 0; S.postFails = false;
+    assert.match((await connect('discordcal', hook(3), { target: 'lots' })).body.error, /number from 1/); for (const [i, s] of ['discordops', 'discordboard', 'discordcal', 'discordwins', 'discordeod'].entries()) await good(s, hook(i + 1), s === 'discordcal' ? { target: '8' } : {});
+    for (let i = 1; i < 6; i++) assert.equal(to(i).length, 1, 'one hello each'); assert.match(to(1)[0].content, /^Sales updates for/);
+    const one = { id: 'disc1', offer: IB, prospect: 'Dee', email: '', phone: '', date: today, time: '00:00', type: 'first', closer: 'Ben', setter: 'Alonzo', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: today };
+    await save(['calls', 'disc1', one]); for (let i = 1; i < 6; i++) assert.equal(to(i).length, 1, 'the first look is quiet');
+    const team = (await map('clients'))[IB]; await save(['clients', IB, { ...team, team: team.team.map((p) => (p.name === 'Alonzo' ? { ...p, discord: '123456789012345678' } : p)) }]);
+    S.postFails = true; await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.ok((await link('discordops')).error); S.postFails = false;
+    await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.equal(to(1).length, 2, 'sent once Discord answers again'); assert.match(to(1)[1].content, /Dee\*\* \*\*no-showed/); assert.deepEqual(to(1)[1].allowed_mentions, { parse: [], users: ['123456789012345678'] }); assert.equal((await link('discordops')).error, '');
+    await save(['calls', 'disc1', { ...one, outcome: 'No-Show' }]); assert.equal(to(1).length, 2); for (const s of ['discordeod', 'discordcal']) assert.equal((await post('announce', { offer: IB, service: s })).status, 200);
+    assert.match(to(5)[1].content, /End of day sales overview/); assert.match(to(3)[1].content, /of 8 calls booked/); assert.equal((await post('announce', { offer: IB, service: 'discordops' })).status, 400); assert.equal((await post('announce', { offer: IB, service: 'discordeod' }, '')).status, 401);
+    const n = S.seen.length, tick = async () => { const r = await fetch(base + '/api/tick'); assert.deepEqual([r.status, await r.json()], [200, {}]); }; await tick(); assert.ok(S.seen.length >= n); const m = S.seen.length; await tick(); assert.equal(S.seen.length, m, 'at most once a minute');
+  });
+
   await t.test('who can do what, and what is left behind', async () => {
     const token = (await post('invite', { name: 'M', email: 'm@x.co', offers: [IB] })).body.link.split('=')[1], rep = (await post('join', { token, password: 'member-password' }, '')).cookie, view = await data(rep);
     assert.ok(view.links.length > 5 && view.links.every((l) => l.offer === IB && !('hint' in l) && !('extra' in l))); assert.ok(!JSON.stringify(await data()).match(/pit-good|calendly-good|hooks\.slack|sk-ant/));

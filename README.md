@@ -44,6 +44,8 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
 - No-shows: with a calendar connected, a booked call with no Fathom recording three hours after it started is marked No-Show, and so is one whose recording has fewer than 40 words. It is left blank if none of that closer's recordings reach the portal, if the calendar hasn't been read since the call began, or if an unmatched recording of theirs is within 90 minutes. A late recording, a cancellation or a new time undoes it, and a person's change is kept.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
+- Discord channels, one webhook each: #automated-handoff, #sales-ops (bookings, cancellations, no-shows and results), #leaderboard-updates (7 PM ET, new leaders, the month's winner), #tomorrow-calendar (5 PM ET), #wins (closes, and setters who hit every KPI) and #eod-sales-overview (7 PM ET). A channel starts quiet: what is already in the portal when it is connected is not posted. Discord IDs on the Team page let posts tag people. `bulletin.js` writes the messages.
+- The Dashboard shows this month’s cash against a target the king admin sets: run rate, on track or not, and what is needed a day. The target stays until it is changed.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
 - People are matched to the Team page by email, then name.
 - What someone typed always wins: an update only changes a field that is empty or still holds the last value that service sent. Deleted calls stay deleted.
@@ -70,7 +72,7 @@ Settings in the Vercel project (Settings, Environment Variables). Redeploy after
 - If two people edit the same record at the same moment, the last save wins.
 - Logins typed into Client assets are stored unencrypted in the database, and everyone invited to that client can see them.
 - Projection numbers and the light or dark choice stay in each browser.
-- Services are read while someone has the portal open, every ten minutes, not in the background. So are handoffs: they are posted at the next check.
+- Services are read, and Discord posts sent, while someone has the portal open, every ten minutes. With it closed, Vercel opens `/api/tick` at about 5 PM and 7 PM Eastern (on the Hobby plan, up to an hour late). To keep everything running all day, have a free service such as cron-job.org open `https://org.paidcoaching.com/api/tick` every ten minutes.
 - The first connection goes back two weeks (Fathom four days, payments to the start).
 - Transcripts are sent to Claude to be read and are not stored in the portal. Claude's one or two sentence summary is.
 - Only US dollar payments are counted. Others are listed on Integrations. Lost disputes are not subtracted.

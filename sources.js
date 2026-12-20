@@ -289,7 +289,7 @@ async function send(s, url, body) {
   let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10000) }); } catch { throw new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); }
   if (!r.ok) throw new Stop(400, r.status === 429 ? `${s.name} asked us to slow down. Try again in a minute.` : `${s.name} didn’t accept that webhook. It may have been deleted. Make a new one and replace it here.`);
 }
-const hello = (name) => `Handoffs for ${name} will be posted here by the paidcoaching.com portal.`;
+const hello = (name, what = 'Handoffs') => `${what} for ${name} will be posted here by the paidcoaching.com portal.`;
 // Only the real Slack and Discord addresses are accepted, so a saved webhook can't point the server anywhere else.
 const slack = {
   name: 'Slack', push: true, keyName: 'webhook',
@@ -300,13 +300,20 @@ const slack = {
 const discord = {
   name: 'Discord', push: true, keyName: 'webhook',
   url(key) { const m = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com(\/api\/webhooks\/\d{10,30}\/[\w-]{30,120})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://discord.com/api/webhooks/.'); return base('DISCORD', 'https://discord.com') + m[1]; },
-  async check(key, extra, client) { await send(this, this.url(key), { content: hello(client).slice(0, 1900), allowed_mentions: { parse: [] } }); return {}; },
-  async post(key, title, text) { // Discord takes 2,000 characters at a time
-    let part = `**${title}**`; const parts = [];
-    for (const line of text.split('\n').flatMap((l) => l.match(/.{1,1800}/gs) || [''])) { if (part.length + line.length > 1900) { parts.push(part); part = line; } else part += '\n' + line; }
-    for (const content of [...parts, part]) await send(this, this.url(key), { content, allowed_mentions: { parse: [] } });
+  async check(key, extra, client) {
+    need(!extra.target || (Number(extra.target) >= 1 && Number(extra.target) <= 500), 'Calls you want each day has to be a number from 1 to 500.');
+    await send(this, this.url(key), { content: hello(client, this.about).slice(0, 1900), allowed_mentions: { parse: [] } }); return {};
+  },
+  post(key, title, text) { return this.say(key, `**${title}**\n${text}`); },
+  async say(key, text, users = []) { // Discord takes 2,000 characters at a time. Only the people listed can be tagged, whatever the text says.
+    let part = ''; const parts = [];
+    for (const line of text.split('\n').flatMap((l) => l.match(/.{1,1800}/gs) || [''])) { if (part.length + line.length > 1900) { parts.push(part); part = line; } else part += (part && '\n') + line; }
+    for (const content of [...parts, part]) await send(this, this.url(key), { content, allowed_mentions: { parse: [], ...(users.length ? { users: users.filter((u) => content.includes(`<@${u}>`)).slice(0, 100) } : {}) } });
   },
 };
+// The other Discord channels. Each has its own webhook, and bulletin.js writes what they say.
+const channel = (name, about) => ({ ...discord, name, about });
+const discordops = channel('#sales-ops', 'Sales updates'), discordboard = channel('#leaderboard-updates', 'Leaderboard updates'), discordcal = channel('#tomorrow-calendar', 'Tomorrow’s calendar'), discordwins = channel('#wins', 'Wins'), discordeod = channel('#eod-sales-overview', 'The end of day sales overview');
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, discordops, discordboard, discordcal, discordwins, discordeod, claude, CALENDARS: ['calendly', 'ghl', 'close'] };

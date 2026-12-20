@@ -8,6 +8,23 @@
   const ENTRIES = ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'];
   const dials = (e) => (e.newDials == null && e.outDials == null ? null : (e.newDials || 0) + (e.outDials || 0));
 
+  // What a setter should hit in a day: their own goals, else the client's Daily KPIs, else these.
+  const GOALS = { dials: 80, answered: 15, booked: 3, commission: 150 };
+  function goalsFor(daily, p) {
+    const all = daily?.setter; if (p.goals || !all) return p.goals || GOALS;
+    const { dials: d, connect, booked, commission } = all, answered = d && connect ? Math.round(d * connect / 100) : undefined;
+    return Object.fromEntries(Object.entries({ dials: d, answered, booked, commission }).filter(([, n]) => n != null));
+  }
+  // The month's race. Most cash wins. Units closed, then calls booked, settle a tie. The prize is for setters.
+  const PRIZE = 500;
+  const race = (names, calls, from, to, stats, role = 'setter') => names.map((p) => ({ p, s: stats(calls.filter((c) => c[role] === p), from, to) })).sort((a, b) => b.s.cash - a.s.cash || b.s.closes - a.s.closes || b.s.booked - a.s.booked);
+
+  // How a month is going against its cash target. Today counts as a day worked, so what is needed is spread over the days after it.
+  function pace(cash, goal, today, days) {
+    const n = +today.slice(8), left = days - n, run = cash / n, short = goal * n / days - cash, rest = Math.max(0, goal - cash);
+    return { cash, goal, days, n, left, run, projected: run * days, share: cash / goal * 100, through: n / days * 100, short, rest, need: rest / (left || 1), on: short <= 0 };
+  }
+
   // ---------- funnel ----------
   // manual: 'sum' adds the days up, 'avg' averages them. band: [good from, on target at]. den: what a rate is a share of.
   const typed = (k, label, fmt, manual, o) => ({ k, label, fmt, manual, note: manual === 'sum' ? 'Week total of daily entries' : 'Average of daily entries', dir: 1, ...o });
@@ -103,6 +120,6 @@
   // What you keep after fees, turned into the price to charge, rounded up to the next $50.
   const charge = (keep, feePct, flat = 0.3) => Math.ceil((keep + (feePct ? flat : 0)) / (1 - feePct / 100) / 50 - 1e-9) * 50;
 
-  const api = { ENTRIES, dials, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
+  const api = { ENTRIES, dials, goalsFor, PRIZE, race, pace, FUNNEL, funnelValues, score, charge, per, pc, WEEKS: 52 / 12 };
   if (typeof module !== 'undefined') module.exports = api; else root.Metrics = api;
 })(globalThis);

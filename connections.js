@@ -2,9 +2,9 @@
 const crypto = require('node:crypto');
 const { one, all, run, transaction } = require('./db.js');
 const { Stop, need } = require('./stop.js');
-const { dayOf, dayStart, str } = require('./common.js');
+const { dayOf, clockOf, dayStart, str } = require('./common.js');
 const { addDays } = require('./web/calc.js');
-const payments = require('./payments.js'), { CALENDARS, ...sources } = require('./sources.js'), records = require('./records.js'), reader = require('./reader.js');
+const payments = require('./payments.js'), { CALENDARS, ...sources } = require('./sources.js'), records = require('./records.js'), bulletin = require('./bulletin.js'), C = require('./web/calc.js'), reader = require('./reader.js');
 
 // ---------- keys ----------
 // CONNECTIONS_KEY lives in Vercel, not in the database, so a copy of the database alone can't open the keys.
@@ -186,10 +186,67 @@ async function sync(u, b) {
   need(secret(), NOT_SET, 503);
   const now = Date.now(), c = await one(`UPDATE connections SET busy=$1 WHERE offer=$2 AND service=$3 AND busy<$4 AND ($5::boolean OR synced<$6 OR state LIKE '%"at"%') RETURNING *`, now, b.offer, b.service, now - STUCK, u.owner && b.now === true, now - WAIT);
   if (!c) return { more: false };
-  try { const r = await update(c); return u.owner ? r : { more: r.more }; } finally { await run('UPDATE connections SET busy=0, synced=$1 WHERE id=$2 AND busy=$3', Date.now(), c.id, now); }
+  let r; try { r = await update(c); } finally { await run('UPDATE connections SET busy=0, synced=$1 WHERE id=$2 AND busy=$3', Date.now(), c.id, now); }
+  if (!r.more) await announce(b.offer);
+  return u.owner ? r : { more: r.more };
+}
+
+// ---------- Discord channels ----------
+// Everything bulletin.js needs to know about one client.
+async function brief(q, offer, extra) {
+  const now = Date.now(), today = dayOf(now), client = await q.one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); if (!client) return null;
+  const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3)=$3)) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal'].map((k) => `${offer}|${k}`), today);
+  const of = (kind) => rows.filter((r) => r.kind === kind), set = (k) => { const r = of('settings').find((x) => x.id === `${offer}|${k}`); return r && JSON.parse(r.value); };
+  const calls = of('calls').map((r) => C.normalise(JSON.parse(r.value))), on = (await q.all('SELECT service FROM connections WHERE offer=$1 AND ready', offer)).map((x) => x.service).filter(isPay);
+  return {
+    offer, today, hour: +clockOf(now).slice(0, 2), extra, team: JSON.parse(client.value).team || [], daily: set('daily'), monthGoal: set('monthGoal'), calls,
+    sales: on.length ? C.live(calls, of('payments').map((r) => JSON.parse(r.value)).filter((p) => on.includes(p.source)), set('payers')).calls : calls, // the same cash the portal shows
+    entries: Object.fromEntries(of('entries').map((r) => [r.id, JSON.parse(r.value)])),
+  };
+}
+// Posts whatever is new to a client's channels. What was said is saved before posting, so two updates at once can't say it twice.
+// only: a channel whose regular message someone asked for now.
+async function announce(offer, only) {
+  if (!secret()) return;
+  for (const { id } of await all('SELECT id FROM connections WHERE offer=$1 AND service=ANY($2::text[]) ORDER BY service', offer, only ? [only] : Object.keys(bulletin))) {
+    let out, s;
+    try {
+      out = await transaction(async (q) => {
+        const c = await q.one('SELECT * FROM connections WHERE id=$1 FOR UPDATE', id), d = c && await brief(q, offer, JSON.parse(c.extra)); if (!d) return null;
+        const r = bulletin[c.service](d, JSON.parse(c.state), !!only), next = JSON.stringify(r.state);
+        if (next !== c.state) await q.run('UPDATE connections SET state=$1 WHERE id=$2', next, id);
+        return r.text ? { c, next, text: r.text, users: r.users } : null;
+      });
+      if (!out) continue;
+      s = SERVICES[out.c.service]; await s.say(unlock(out.c.key, `${offer}|${out.c.service}`), out.text, out.users);
+      if (out.c.error) await run("UPDATE connections SET error='' WHERE id=$1", id);
+    } catch (e) {
+      if (!(e instanceof Stop)) console.error(e);
+      // It wasn't posted, so it is still news next time.
+      if (out) await run('UPDATE connections SET error=$1, state=CASE WHEN state=$2 THEN $3 ELSE state END WHERE id=$4', e instanceof Stop ? e.message : 'The last update couldn’t be posted. It will try again.', out.next, out.c.state, id);
+      if (only) throw e;
+    }
+  }
+}
+async function announceNow(b) {
+  need(['discordboard', 'discordcal', 'discordeod'].includes(b.service) && typeof b.offer === 'string', 'Bad request.'); need(secret(), NOT_SET, 503);
+  need(await one('SELECT 1 AS x FROM connections WHERE offer=$1 AND service=$2', b.offer, b.service), 'Connect that channel first.', 404);
+  await announce(b.offer, b.service); return {};
+}
+// Does what an open portal does, for every client: reads what is due, then posts. Vercel calls it twice a day, and anything else may
+// call it more often. It takes no input, tells the caller nothing and runs at most once a minute, so it needs no password.
+async function tick() {
+  const start = Date.now(); if (!secret() || !await one("INSERT INTO tries VALUES('tick',1,$1) ON CONFLICT(key) DO UPDATE SET expires=excluded.expires WHERE tries.expires<$2 RETURNING key", start + 6e4, start)) return {};
+  const rows = (await all('SELECT offer, service FROM connections ORDER BY synced')).filter((x) => Object.hasOwn(SERVICES, x.service) && !SERVICES[x.service].push), first = (x) => (CALENDARS.includes(x.service) ? 0 : 1);
+  for (const x of rows.sort((a, b) => first(a) - first(b))) { // calendars first, so a cancelled call isn't taken for a no-show
+    if (Date.now() - start > 3e4) break; // Vercel stops a request at 60 seconds, and one update can take 25
+    try { await sync({ owner: true, offers: [] }, { offer: x.offer, service: x.service }); } catch (e) { if (!(e instanceof Stop)) console.error(e); }
+  }
+  for (const { offer } of await all('SELECT DISTINCT offer FROM connections WHERE service=ANY($1::text[])', Object.keys(bulletin))) await announce(offer);
+  return {};
 }
 const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
-const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only'];
+const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only', 'target'];
 // Copying can bring along line breaks, invisible characters or the word Bearer. No key has any of those in it.
 const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200b-\u200f\u2060\ufeff]/g, '') : '');
 async function connect(b) {
@@ -240,4 +297,4 @@ async function choose(b) {
   const row = await one("UPDATE connections SET id=$1, extra=$2, state='{}', error='', busy=0, synced=0 WHERE id=$3 RETURNING id", crypto.randomUUID(), JSON.stringify(next), c.id);
   need(row, 'This connection was just changed somewhere else. Open Edit again.', 409); await run('UPDATE meta SET v=v+1'); return {};
 }
-module.exports = { links, sync, connect, events, choose, disconnect, handoff, isSetUp: () => !!secret() };
+module.exports = { links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };

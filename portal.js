@@ -130,7 +130,11 @@ const signedIn = {
     const items = (await all('SELECT kind, id, value FROM items WHERE $1::boolean OR offer=ANY($2::text[]) ORDER BY seq', u.owner, u.offers)).map((r) => [r.kind, r.id, JSON.parse(r.value)]);
     return { version: v, user: { name: u.name, email: u.email, owner: u.owner }, links, items };
   },
-  save(b, req, res, u) { return change(u, b); },
+  async save(b, req, res, u) {
+    const out = await change(u, b); // a result or a number someone typed may be news for Discord
+    for (const offer of new Set((b.set || []).filter(([kind]) => ['calls', 'entries'].includes(kind)).map(([kind, id, v]) => offerOf[kind](id, v)))) await connections.announce(offer).catch(console.error);
+    return out;
+  },
   sync(b, req, res, u) { return connections.sync(u, b); },
   handoff(b, req, res, u) { return connections.handoff(u, b); },
   async password(b, req, res, u) {
@@ -145,7 +149,7 @@ const signedIn = {
 const clientIds = async (v) => { need(Array.isArray(v) && v.every((x) => typeof x === 'string'), 'Bad request.'); return JSON.stringify((await all("SELECT id FROM items WHERE kind='clients' AND id=ANY($1::text[])", v)).map((x) => x.id)); };
 const member = async (id) => { const u = await one('SELECT * FROM users WHERE id=$1', text(id, 100)); need(u, 'That person was already removed.', 404); need(u.role !== 'owner', 'The king admin can’t be changed here.'); return u; };
 const ownerOnly = {
-  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b),
+  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b),
   async setup() { return connections.isSetUp() ? { ready: true } : { ready: false, value: crypto.randomBytes(32).toString('base64url') }; },
   async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined FROM users ORDER BY role='owner' DESC, name")).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
   async invite(b, req) {
@@ -198,6 +202,7 @@ async function handler(req, res) {
     const user = isApi || (!Object.hasOwn(PUBLIC, url) && tokenOf(req)) ? await prepare().then(() => userOf(req)) : null;
     if (isApi) {
       const name = url.slice(5);
+      if (name === 'tick' && req.method === 'GET') return reply(200, await connections.tick());
       need(req.method === 'POST' && /^application\/json\b/.test(req.headers['content-type'] || ''), 'Bad request.', 405);
       // Another website can't act as someone who is signed in here.
       if (req.headers.origin) need(URL.parse(req.headers.origin)?.host === req.headers.host, 'Bad request.', 403);
