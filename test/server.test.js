@@ -50,7 +50,6 @@ test('sign-in, invites and access', async (t) => {
   assert.equal(seen.user.owner, false); assert.deepEqual(seen.items.map((i) => i[1]), ['investors-blueprint']);
   const save = async (set, del) => (await post('save', { set, del }, rep)).status, IB = 'investors-blueprint';
   assert.equal(await save([['calls', 'c2', { id: 'c2', offer: IB }]]), 200);
-  assert.equal(await save([['settings', `${IB}|kill`, {}]]), 200);
   assert.equal(await save([['huddles', `${IB}|2026-12-10|notes`, { text: 'Hi' }]]), 200); assert.equal(await save([['huddles', 'acme|2026-12-10|notes', { text: 'Hi' }]]), 403); assert.equal(await save([], [['huddles', `${IB}|2026-12-10|notes`]]), 200);
   assert.equal(await save([['settings', `${IB}|pay`, {}]]), 403);
   assert.equal(await save([['calls', 'c3', { id: 'c3', offer: 'acme' }]]), 403);

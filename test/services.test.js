@@ -50,6 +50,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     }
     if (p.startsWith('/fathom')) {
       if (h['x-api-key'] !== 'fathom-good') return send({}, 401);
+      if (p.includes('/recordings/21/')) return send({ transcript: [{ speaker: { display_name: 'Ben' }, text: 'Hello? Can you hear me?', timestamp: '00:00:01' }] }); if (p.includes('/recordings/22/')) return send({}, 404);
       if (p.endsWith('/transcript')) return send({ transcript: [{ speaker: { display_name: 'Ana' }, text: talkText, timestamp: '00:00:01' }] });
       if (S.fathomBusy) return send({}, 429); if (q.get('created_after')) S.fathomFrom = q.get('created_after');
       return send({ items: S.recordings.filter((x) => !q.get('created_after') || x.created_at >= q.get('created_after')), next_cursor: null });
@@ -170,6 +171,24 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     await good('fathom', 'fathom-good', {}, 'few'); S.fathomBusy = true; await post('sync', { offer: 'few', service: 'fathom', now: true }); const few = async () => (await data()).links.find((l) => l.offer === 'few'); assert.match((await few()).error, /slow down/);
     S.fathomBusy = false; await run('fathom', 'few'); assert.equal((await few()).error, ''); assert.equal((await calls()).filter((c) => c.offer === 'few').length, 3); const back = (Date.now() - Date.parse(S.fathomFrom)) / DAY; assert.ok(back > 2.9 && back < 4.1, String(back)); S.recordings.pop();
     S.verdict = { ...S.verdict, sales_call: false }; await save(['clients', 'duo', { id: 'duo', name: 'Duo', team: [] }]); await good('fathom', 'fathom-good', {}, 'duo'); await run('fathom', 'duo'); assert.equal((await calls()).filter((c) => c.offer === 'duo').length, 0);
+  });
+
+  await t.test('no recording, or a nearly empty one, is a no-show', async () => {
+    const offer = 'ns', at = (h) => wall(`${yesterday}T${h}:00`), kept = [S.events.splice(0), S.recordings, S.verdict], of = async (e) => (await calls()).find((c) => c.offer === offer && c.email === e + '@x.co'), out = async (e) => (await of(e)).outcome;
+    const host = (n) => ({ event_memberships: [{ user_name: n, user_email: '' }], event_type: 'x' }), rec = (id, h, email, by = 'Ben') => ({ recording_id: id, title: 'Call', created_at: iso(at(h)), scheduled_start_time: iso(at(h)), recorded_by: { name: by, email: '' }, calendar_invitees: email ? [{ name: 'P', email: email + '@x.co', is_external: true }] : [] });
+    await save(['clients', offer, { id: offer, name: 'NS', team: [{ name: 'Ben', role: 'closer' }, { name: 'Zed', role: 'closer' }] }]);
+    const book = (id, h, who = 'Ben', o) => { event(id, at(h), { ...host(who), ...o }); invitee(id, id + '@x.co'); };
+    book('gone', '08:00'); book('quiet', '10:00'); book('blank', '12:00'); book('real', '14:00'); book('other', '16:00'); book('unshared', '08:00', 'Zed'); book('off', '09:00', 'Ben', { status: 'canceled' }); book('late', '18:00'); event('future', soon, host('Ben')); invitee('future', 'future@x.co');
+    S.verdict = { sales_call: true, outcome: 'No Close', offer_made: true, deal_value: 0, plan: 'none', summary: 'x' }; S.recordings = [rec(21, '10:00', 'quiet'), rec(22, '12:00', 'blank'), rec(23, '14:00', 'real'), rec(24, '15:20', 'nobody-booked')];
+    await good('calendly', 'calendly-good', {}, offer); await good('fathom', 'fathom-good', {}, offer); await run('fathom', offer); await run('calendly', offer); assert.equal(await out('gone'), null, 'the calendar had not been read yet');
+    await run('fathom', offer); const gone = await of('gone'); assert.deepEqual([gone.outcome, gone.auto, gone.pitched], ['No-Show', 'Missed', false]);
+    assert.deepEqual([await out('quiet'), await out('blank'), await out('real'), await out('off'), await out('future'), await out('late')], ['No-Show', 'No-Show', 'No Close', 'Cancelled', null, 'No-Show']);
+    assert.equal(await out('unshared'), null, 'nothing of Zed’s ever arrives'); assert.equal(await out('other'), null, 'an unexplained recording is close by');
+    // a late recording, a cancellation and a person each undo it
+    S.recordings.push(rec(25, '18:05')); await run('fathom', offer); assert.deepEqual([await out('late'), (await of('late')).auto], ['No Close', 'Fathom'], 'matched by closer and time');
+    const { auto, summary, ...plain } = gone; await save(['calls', gone.id, { ...plain, outcome: null }]); await run('fathom', offer); assert.equal(await out('gone'), null, 'a person’s change is kept');
+    book('drop', '20:00'); await run('calendly', offer); await run('fathom', offer); assert.equal(await out('drop'), 'No-Show'); Object.assign(S.events.find((e) => /drop$/.test(e.uri)), { status: 'canceled', updated_at: 'u2' }); await run('calendly', offer); const drop = await of('drop'); assert.deepEqual([drop.outcome, drop.auto], ['Cancelled', undefined]);
+    S.events.splice(0, S.events.length, ...kept[0]); S.recordings = kept[1]; S.verdict = kept[2];
   });
 
   await t.test('Close: meetings, leads and transcripts', async () => {

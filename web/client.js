@@ -41,7 +41,7 @@
     // The checklist on Today, in order: who does it, the step, and when.
     steps: [['setter', 'Groupchat', 'On the call'], ['setter', 'Confirmation page', 'On the call'], ['closer', 'Closer vid', 'On the call'], ['setter', 'Resource #1', '3 h after'], ['setter', 'Resource #2', '7 PM day before'], ['closer', 'Morning asset', '9 AM call day'], ['closer', 'Prep text', '2 h before'], ['closer', 'Prep text + video', '20 min before'], ['call', 'Handoff', ''], ['call', 'Confirmed', '']],
     countries: Object.keys(QUALIFIED),
-    kill: {}, targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
+    targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
     questions: window.QUESTIONS,
     pay: {
       Whop: { full: 2.7, alt: 27.7, rows: Array.from({ length: 11 }, (_, i) => ({ keep: 1000 + i * 500, full: '', alt: '' })) },
@@ -85,7 +85,7 @@
     const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">Nobody</option>${options(list, c[role])}`; };
     const pick = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
     const tape = safeUrl(c.recording || '');
-    openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `${c.auto || tape ? `<p class="mute wide">${c.auto ? `Logged by Claude from the recording. ${esc(c.summary || '')} Saving marks it as checked. ` : ''}${tape ? `<a class="blue" href="${esc(tape)}" target="_blank" rel="noopener">Open the recording</a>` : ''}</p>` : ''}
+    openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `${c.auto || tape ? `<p class="mute wide">${c.auto ? `${c.auto === 'Missed' ? 'Marked as a no-show automatically.' : 'Logged automatically from the recording.'} ${esc(c.summary || '')} Saving marks it as checked. ` : ''}${tape ? `<a class="blue" href="${esc(tape)}" target="_blank" rel="noopener">Open the recording</a>` : ''}</p>` : ''}
       <label class="wide">Prospect<input name="prospect" value="${esc(c.prospect)}" ${old ? '' : 'autofocus'}></label>
       <label>Email<input name="email" type="email" value="${esc(c.email)}"></label><label>Phone<input name="phone" type="tel" value="${esc(c.phone)}"></label>
       <label>Date<input type="date" name="date" value="${c.date}"></label><label>Time<input type="time" name="time" value="${c.time}"></label>
@@ -132,7 +132,7 @@
   };
 
   // ---------- today ----------
-  let dayShown = null, person = '', killOpen = false;
+  let dayShown = null, person = '';
   const handed = (c) => !!c.handoff?.sent || Object.entries(c.checks || {}).some(([k, on]) => on && /:handoff$/i.test(k));
   // When a lead came in. Older ones only have the text, such as "Dec 6, 11:53 PM" in New York time.
   const cameIn = (l) => { const now = Date.now(); if (l.when) return l.when; if (!/^[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M$/.test(l.at)) return now; const v = Date.parse(`${l.at.replace(',', ` ${new Date().getFullYear()}`)} UTC`) + 5 * 36e5; return v > now + 864e5 ? v - 365 * 864e5 : Math.min(v, now); };
@@ -151,7 +151,7 @@
     const row = (c) => `<tr class="${off(c) ? 'off' : open(c) ? 'alarm' : ''}"><td class="num">${clock(c.time)}</td><td class="l"><b>${esc(c.prospect)}</b> ${c.outcome === 'Rescheduled' ? `<span class="tag">Rescheduled${c.movedTo ? ` → ${day(c.movedTo.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.movedTo.time ? ' · ' + clock(c.movedTo.time) : ''}` : ''}</span>` : c.outcome === 'Cancelled' ? '<span class="tag">Cancelled</span>' : c.movedFrom ? '<span class="tag">Rescheduled</span>' : c.type === 'second' ? '<span class="tag blue">2nd call</span>' : ''}</td>
       ${status(c)}${off(c) ? (s.steps.length ? `<td colspan="${s.steps.length}"></td>` : '') : s.steps.map(([g, l]) => tick(c, g, l)).join('')}<td><button class="pill" data-act="call" data-offer="${o.id}" data-id="${esc(c.id)}"><i class="dot ${c.outcome ? 'green' : 'amber'}"></i>${c.outcome || 'Log call'}</button></td></tr>`;
     // A lead someone typed in by hand has no CRM link, and always shows.
-    const waiting = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5), leads = waiting.filter((l) => !l.link || qualifies(l.phone, s.countries) !== false).sort((a, b) => cameIn(b) - cameIn(a)), kill = s.kill[d] || [];
+    const waiting = db.leads.filter((l) => l.offer === o.id && !l.called && cameIn(l) > Date.now() - 864e5), leads = waiting.filter((l) => !l.link || qualifies(l.phone, s.countries) !== false).sort((a, b) => cameIn(b) - cameIn(a));
     const rep = (p) => {
       const mySteps = s.steps.filter(([w]) => w === p.role), own = callsFor(o.id).filter((c) => c.date === d && !off(c) && c[p.role] === p.name), want = own.length * mySteps.length;
       const got = own.reduce((n, c) => n + mySteps.filter(([w, l]) => ticked(c, `${w}:${l}`)).length, 0);
@@ -159,9 +159,7 @@
       return `<tr><td>${esc(p.name)}</td><td class="l">${p.role === 'closer' ? 'Closer' : 'Setter'}</td><td class="l num">${own.length}</td><td class="l num ${want ? (got < want ? 'neg' : 'pos') : ''}">${want ? `${got} of ${want}` : '—'}</td><td class="l num">${manual.length ? `${typed} of ${manual.length}` : '—'}</td><td>${d > t ? '—' : `<button class="pill ${done ? 'ok' : 'line'}" data-act="endday" data-k="${esc(`${d}|${o.id}|${p.name}`)}" aria-label="${done ? 'Reopen' : 'End'} day for ${esc(p.name)}">${done ? 'Day ended' : 'End day'}</button>`}</td></tr>`;
     };
     page(`<h1 class="title">Today</h1><div class="row head bar"><div class="tools"><button class="arrow box1" data-act="day" data-n="-1" aria-label="Previous day">${icon('left')}</button><button class="dayname" data-act="day" data-n="0" title="Back to today">${d === t ? 'Today' : day(d, longDay)}</button><button class="arrow box1" data-act="day" data-n="1" aria-label="Next day">${icon('right')}</button>
-        <select class="pill chip" data-change="person" aria-label="Show calls for"><option value="">Everyone</option>${options(o.team.map((p) => p.name), person)}</select>
-        <button class="pill chip" data-act="kill" aria-expanded="${killOpen}">${icon('target')}Daily Kill List${kill.length ? ` <em>${kill.filter((k) => k.done).length}/${kill.length}</em>` : ''}</button></div><button class="quiet" data-act="editchecks" data-offer="${o.id}">Edit checklist</button></div>
-      ${killOpen ? `<section class="card pad mb"><h2 class="blue">Daily Kill List</h2>${kill.map((k, i) => `<div class="task"><label><input type="checkbox" data-change="killdone" data-offer="${o.id}" data-day="${d}" data-i="${i}" ${k.done ? 'checked' : ''}><span class="${k.done ? 'struck' : ''}">${esc(k.text)}</span></label><button class="quiet" data-act="killdel" data-offer="${o.id}" data-day="${d}" data-i="${i}" aria-label="Remove ${esc(k.text)}">Remove</button></div>`).join('')}<form class="inline" data-form="kill" data-offer="${o.id}" data-day="${d}"><input name="text" placeholder="What has to get done?" aria-label="New task" maxlength="200"><button class="pill main">Add</button></form></section>` : ''}
+        <select class="pill chip" data-change="person" aria-label="Show calls for"><option value="">Everyone</option>${options(o.team.map((p) => p.name), person)}</select></div><button class="quiet" data-act="editchecks" data-offer="${o.id}">Edit checklist</button></div>
       <section class="card scroll mb">${list.length ? `<table class="sheet"><thead><tr><th></th><th></th><th></th>${groups.map(head).join('')}<th></th></tr><tr><th>Time${timed ? '<small>&nbsp;</small>' : ''}</th><th class="l">Prospect${timed ? '<small>&nbsp;</small>' : ''}</th>${label('Unconfirmed')}${s.steps.map(([, l, when]) => label(l, when)).join('')}<th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : '<p class="empty">No calls on the calendar for this day.</p>'}
         <div class="row under"><span class="mute">${live.length} ${live.length === 1 ? 'call' : 'calls'}${list.length - live.length ? ` · ${list.length - live.length} cancelled or rescheduled` : ''}</span><button class="quiet" data-act="addcall" data-offer="${o.id}" data-date="${d}">+ Add a call</button></div></section>
       <section class="card pad mb"><div class="row"><h2><i class="dot ${leads.length ? 'red' : 'green'}"></i>${leads.length ? `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} not called yet` : 'Every qualified lead has been called'} <span class="mute">Last 24 hours${waiting.length > leads.length ? ` · ${waiting.length - leads.length} from other countries hidden` : ''}</span></h2><span class="tools"><button class="quiet" data-act="countries" data-offer="${o.id}">Edit countries</button><button class="quiet" data-act="addlead" data-offer="${o.id}">+ Add a lead</button></span></div>
@@ -172,11 +170,6 @@
   CHANGE.person = (v) => { person = v; render(); };
   ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !ticked(c, d.k) } }); render(); };
   ACT.endday = (d) => { put('ended', { ...db.ended, [d.k]: !db.ended[d.k] }); render(); };
-  ACT.kill = () => { killOpen = !killOpen; render(); };
-  const setKill = (d, fn) => { const s = cfg(d.offer); setCfg(d.offer, { kill: { ...s.kill, [d.day]: fn(s.kill[d.day] || []) } }); render(); };
-  FORMS.kill = (f, d) => { const text = f.get('text').trim(); if (text) { setKill(d, (l) => [...l, { text, done: false }]); $('[data-form=kill] input')?.focus(); } };
-  CHANGE.killdone = (v, d, el) => setKill(d, (l) => l.map((k, i) => (i === +d.i ? { ...k, done: el.checked } : k)));
-  ACT.killdel = (d) => setKill(d, (l) => l.filter((k, i) => i !== +d.i));
   ACT.editchecks = (d) => {
     const text = cfg(d.offer).steps.map(([w, l, when]) => [w[0].toUpperCase() + w.slice(1), l, when].filter(Boolean).join(' | ')).join('\n');
     openDialog('Edit checklist', `<p class="mute wide">One step per line, in the order they should show: who does it, the step, then when. Who is Setter, Closer or Call. Renaming a step clears its ticks.</p><label class="wide">Steps<textarea name="steps" rows="12" spellcheck="false">${esc(text)}</textarea></label>`, (f) => {
@@ -504,7 +497,7 @@ Read it all before you're considered onboarded.
     calendly: { name: 'Calendly', what: 'Puts booked calls on Today', now: 'add calls by hand on Today', key: 'personal access token', how: 'In Calendly, go to Integrations & apps, API & webhooks, and make a personal access token with users:read, event_types:read and scheduled_events:read. Use an admin’s login, so it covers every closer. Next, you’ll pick which events to bring in.', events: true },
     ghl: { name: 'GoHighLevel', what: 'Brings in booked calls, leads, dials and setter calls', now: 'add leads and calls by hand', key: 'private integration token', how: 'In the client’s sub-account, go to Settings, Private Integrations, Create. Allow View for Calendars, Calendar Events, Contacts, Conversation Messages, Users and Locations. It starts with pit-.', fields: [['location', 'Location ID', 'From the address bar, after /location/'], ONLY] },
     close: { name: 'Close', what: 'Brings in booked calls, leads, dials and setter calls', now: 'add leads by hand and type in dials', key: 'API key', how: 'In Close, go to Settings, Developer, API Keys, and make one. Use a login that can see every lead and call. It starts with api_.', fields: [ONLY] },
-    fathom: { name: 'Fathom', what: 'Logs closing calls from the recording', now: 'log calls with the Log a call button', key: 'API key', how: 'In Fathom, go to User Settings, API Access, and make a key. It reads that person’s recordings and any shared with their team, so closers need to share theirs. Claude has to be connected too: it reads the call and picks the outcome.' },
+    fathom: { name: 'Fathom', what: 'Logs closing calls from the recording', now: 'log calls with the Log a call button', key: 'API key', how: 'In Fathom, go to User Settings, API Access, and make a key. It reads that person’s recordings and any shared with their team, so closers need to share theirs. Claude has to be connected too: it reads the call and picks the outcome. A booked call with no recording is marked as a no-show.' },
     slack: { name: 'Slack', what: 'Posts handoffs to your channel', now: 'copy handoffs from the Handoffs page', key: 'webhook URL', how: 'At api.slack.com/apps, create an app, turn on Incoming Webhooks, choose Add New Webhook and pick the handoffs channel. Connecting posts one short test message there.' },
     discord: { name: 'Discord', what: 'Posts handoffs to your Discord channel', now: 'copy handoffs from the Handoffs page', key: 'webhook URL', how: 'In the handoffs channel, go to Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL. Connecting posts one short test message there.' },
     claude: { name: 'Claude', what: 'Reads calls to log outcomes and write handoffs', now: 'log outcomes and write handoffs by hand', key: 'API key', how: 'At platform.claude.com, go to API Keys and create one, and add some credit under Billing. You only do this once: it covers every client. Expect roughly 10 cents for an hour-long call, charged by Anthropic.', shared: true },

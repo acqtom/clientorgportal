@@ -2,7 +2,7 @@
 // The rule: the portal remembers the last value each service sent. A field changes only when the service sends something new
 // and the field is empty or still holds that last value. Anything a person changed stays theirs.
 const crypto = require('node:crypto');
-const { dayOf, str, low, tel } = require('./common.js');
+const { dayOf, wall, str, low, tel } = require('./common.js');
 const C = require('./web/calc.js');
 
 const blank = (v) => v == null || v === '';
@@ -48,6 +48,8 @@ function merge(b, kind, record, now, last) {
 }
 
 // ---------- booked calls ----------
+// A call marked as a no-show only because it had no recording. Anything firmer replaces it: a late recording, a cancellation, a new time or a person.
+const MISSED = 'Missed', unmiss = (b, c) => { if (c.auto !== MISSED) return; c.outcome = null; delete c.auto; delete c.summary; b.touch('calls', c.id); };
 const fresh = (b, id, o) => ({ id, offer: b.offer, prospect: '', email: '', phone: '', date: '', time: '', type: 'first', closer: '', setter: '', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: '', ...o });
 const typeOf = (b, c) => ([...b.calls.values()].some((x) => x.id !== c.id && same(x, c) && took(x) && starts(x) < starts(c)) ? 'second' : 'first');
 const closerOf = (b, who) => { const p = rep(b.team, who), all = b.team.filter((x) => x.role === 'closer'); return p?.name || (all.length === 1 ? all[0].name : str(who?.name)); };
@@ -58,7 +60,7 @@ function meetings(b, list) {
     if (!last && rep(b.team, m.host)?.role === 'setter') { b.known.set(ref, { to: '', ...(m.up ? { up: m.up } : {}) }); continue; } // a setter's own triage call isn't a sales call
     const now = { date: m.date, time: m.time, prospect: m.prospect || 'No name', email: m.email, phone: m.phone, closer: closerOf(b, m.host), outcome: m.outcome };
     let to = last?.to;
-    if (last) { const call = b.calls.get(to); if (call) merge(b, 'calls', call, now, last.was); } // a call someone deleted stays deleted
+    if (last) { const call = b.calls.get(to); if (call) { if (now.outcome !== last.was.outcome || now.date !== last.was.date || now.time !== last.was.time) unmiss(b, call); merge(b, 'calls', call, now, last.was); } } // a call someone deleted stays deleted
     else {
       const match = [...b.calls.values()].find((c) => !taken.has(c.id) && c.date === m.date && (!c.time || c.time === m.time) && same(c, m));
       if (match) { to = match.id; merge(b, 'calls', match, now, {}); } else {
@@ -72,6 +74,7 @@ function meetings(b, list) {
   // A rescheduled call points at the one that replaced it, and keeps its first booking date.
   for (const m of list) for (const [a, z] of [[m.before && at(m.before), at(m.ref)], [at(m.ref), m.next && at(m.next)]]) {
     if (!a || !z || a === z || z.movedFrom || a.nextId) continue;
+    unmiss(b, a);
     Object.assign(z, { movedFrom: a.id, bookedOn: a.bookedOn, type: a.type }); Object.assign(a, { nextId: z.id, movedTo: { date: z.date, time: z.time } }); if (!a.outcome || a.outcome === 'Cancelled') a.outcome = 'Rescheduled';
     b.touch('calls', a.id); b.touch('calls', z.id);
   }
@@ -150,7 +153,7 @@ function recordings(b, list) {
   }
   credit(b);
 }
-const KEEP = 3 * 864e5;
+const KEEP = 3 * 864e5, isBy = (b, by, c) => !!c.closer && low(rep(b.team, by)?.name || by.name) === low(c.closer);
 // With a calendar connected, a recording with no booking is ignored: it's an onboarding or a team call. Without one, it may be a sales call.
 function matchRecordings(b, calendar) {
   const linked = new Set([...b.known].filter(([k, v]) => k.startsWith('rec:') && v.call).map(([, v]) => v.call)), mins = (c) => (c.time ? +c.time.slice(0, 2) * 60 + +c.time.slice(3) : null);
@@ -161,12 +164,27 @@ function matchRecordings(b, calendar) {
       const day = dayOf(r.at), clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(r.at), far = (c) => (mins(c) == null ? 0 : Math.abs(mins(c) - mins({ time: clock })));
       const names = r.guests.map((g) => low(g.name)).filter(Boolean), title = low(r.title);
       call = [...b.calls.values()].filter((c) => c.date === day && !linked.has(c.id) && (r.guests.some((g) => same(g, c)) || (far(c) <= 90 && c.time && low(c.prospect).includes(' ') && (names.includes(low(c.prospect)) || title.includes(low(c.prospect)))))).sort((x, y) => far(x) - far(y))[0];
-      if (call) { linked.add(call.id); b.known.set(k, { ...r, call: call.id }); if (r.url && !call.recording) { call.recording = r.url; b.touch('calls', call.id); } }
+      if (!call) { const near = [...b.calls.values()].filter((c) => c.date === day && c.time && !linked.has(c.id) && !['Cancelled', 'Rescheduled'].includes(c.outcome) && far(c) <= 15 && isBy(b, r.by, c)); if (near.length === 1) call = near[0]; } // that closer, at that time, and only one booking it could be
+      if (call) { unmiss(b, call); linked.add(call.id); b.known.set(k, { ...r, call: call.id }); if (r.url && !call.recording) { call.recording = r.url; b.touch('calls', call.id); } }
     }
     const given = call ? !!call.outcome : calendar ? r.found < Date.now() - KEEP : !r.guests.length;
     if (given) b.known.set(k, { ...b.known.get(k), done: true });
   }
   for (const [k, v] of b.known) if ((k.startsWith('rec:') && v.done && v.at < Date.now() - 4 * WEEKS) || (k.startsWith('talk:') && v.at < Date.now() - WEEKS)) b.known.delete(k);
+}
+// A booked call that was never recorded is a no-show. It is left alone unless that is certain:
+// its closer's recordings do reach us, the calendar was read after it began (so it wasn't cancelled), and no unexplained recording is close to it.
+const SETTLE = 3 * 36e5; // time for a long call to end and Fathom to finish with it
+function noShows(b, { from, began, seen }) {
+  const recs = [...b.known].filter(([k]) => k.startsWith('rec:')).map(([, v]) => v), linked = new Set(recs.map((r) => r.call).filter(Boolean));
+  for (const c of b.calls.values()) {
+    if (c.outcome || !c.date || !c.time || c.recording || c.payments.length || linked.has(c.id)) continue;
+    const at = wall(`${c.date}T${c.time}:00`), ref = 'miss:' + c.id, theirs = recs.filter((r) => isBy(b, r.by, c));
+    if (!(at >= from && at + SETTLE <= began && at <= seen) || !theirs.length || theirs.some((r) => !r.call && Math.abs(r.at - at) <= 90 * 6e4)) continue;
+    if (b.known.get(ref)?.at === at) continue; // marked before, and someone took it off
+    b.known.set(ref, { at }); Object.assign(c, { outcome: 'No-Show', auto: MISSED, summary: 'Fathom has no recording of this call.' }); b.touch('calls', c.id);
+  }
+  for (const [k, v] of b.known) if (k.startsWith('miss:') && v.at < Date.now() - 4 * WEEKS) b.known.delete(k);
 }
 // Logs what Claude read. A call someone already logged is left alone.
 function logCall(b, ref, r) {
@@ -184,4 +202,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id);
 }
-module.exports = { open, meetings, unpick, crmDay, numbers, recordings, matchRecordings, logCall, same, starts };
+module.exports = { open, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };

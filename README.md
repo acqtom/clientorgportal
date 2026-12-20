@@ -40,6 +40,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 - Today lists leads from the last 24 hours that nobody has called, from qualified countries only (by phone code; Edit countries changes them per client). A dial in the CRM clears one by itself, or press Mark as called. Open in CRM goes to the person's page there.
 - Daily Huddles fills in each rep's day, KPIs, feedback and tomorrow's calls from the portal's own numbers. KPIs come from Edit KPIs, or the weekly Scorecards targets over seven days, and a commitment made in a huddle replaces them for the next one. Typed text replaces the automatic text; emptying the box brings it back.
 - Fathom with Claude: finds the recording of a booked call and logs the outcome, offer, deal value and plan. With no calendar connected, the recording itself becomes the call. Calls Claude can't judge are left for a person.
+- No-shows: with a calendar connected, a booked call with no Fathom recording three hours after it started is marked No-Show, and so is one whose recording has fewer than 40 words. It is left blank if none of that closer's recordings reach the portal, if the calendar hasn't been read since the call began, or if an unmatched recording of theirs is within 90 minutes. A late recording, a cancellation or a new time undoes it, and a person's change is kept.
 - GoHighLevel, Close or Fathom with Claude: the setter's call is turned into the handoff and posted once to Slack or Discord.
 - Meta Ads, Typeform, VTurb: funnel metrics. Each client has one funnel, so every campaign and form counts towards it. Google spend and email rates are typed: click the card on Funnel metrics.
 - People are matched to the Team page by email, then name.
@@ -49,7 +50,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 ## Who can do what
 
 - King admin: everything.
-- Member: sees only the clients picked for them. Can change calls, leads, daily numbers and the kill list, not setup, the team or payment links. The server enforces this.
+- Member: sees only the clients picked for them. Can change calls, leads, daily numbers and huddles, not setup, the team or payment links. The server enforces this.
 
 ## Hosting
 

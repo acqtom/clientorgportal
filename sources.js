@@ -196,7 +196,7 @@ const fathom = {
     })).filter((x) => x.at);
     return { recordings, next: r.next_cursor ? { ...at, cursor: r.next_cursor } : { step: 'match' } };
   },
-  async transcript(c, id) { return ((await fathom.call(c.key, `/recordings/${encodeURIComponent(id)}/transcript`)).transcript || []).map((x) => `${x.speaker?.display_name || 'Speaker'}: ${x.text}`).join('\n'); },
+  async transcript(c, id) { return ((await fathom.call(c.key, `/recordings/${encodeURIComponent(id)}/transcript`).catch((e) => { if (e.code === 404) return {}; throw e; })).transcript || []).map((x) => `${x.speaker?.display_name || 'Speaker'}: ${x.text}`).join('\n'); },
 };
 
 const meta = {

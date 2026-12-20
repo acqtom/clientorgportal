@@ -49,7 +49,7 @@ async function saveFound(q, c, found, calendar) {
   if (found.unpicked) records.unpick(b, found.unpicked);
   const nums = found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id)) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
   if (found.recordings) records.recordings(b, found.recordings);
-  if (found.match) records.matchRecordings(b, calendar);
+  if (found.match) { records.matchRecordings(b, calendar); if (calendar) records.noShows(b, found.match); }
   if (found.read) records.logCall(b, ...found.read);
   changed = await b.save();
   return await records.numbers(q, c.offer, c.service, nums) || changed;
@@ -59,13 +59,15 @@ async function saveFound(q, c, found, calendar) {
 const claudeKey = async () => { const c = await one("SELECT * FROM connections WHERE offer=$1 AND service='claude'", SHARED); return c && unlock(c.key, `${SHARED}|claude`); };
 const claudeWorks = () => run("UPDATE connections SET error='' WHERE offer=$1 AND service='claude' AND error<>''", SHARED);
 const direct = { one, all, run }, ENOUGH = 200; // characters: shorter transcripts have nothing to read
+const spoken = (t) => t.split('\n').reduce((n, l) => n + l.slice(l.indexOf(': ') + 1).split(/\s+/).filter(Boolean).length, 0), BARELY = 40; // words: with fewer than this, nobody came
+const EMPTY = { sales_call: true, outcome: 'No-Show', offer_made: false, deal_value: 0, plan: 'none', summary: 'Barely anything was said on the recording.' };
 // The next recording that hasn't been read. One per step, because each takes a few seconds.
 async function readNext(c, s, ctx, at) {
   const key = await claudeKey(); if (!key) return { next: null };
   const b = await records.open(direct, c.offer, c.service), closer = (r) => r.by.name, oldest = s.reach ? dayStart([at.from, addDays(dayOf(Date.now()), 1 - s.reach)].filter(Boolean).sort()[0]) : 0;
   for (const [ref, r] of [...b.known].filter(([k, v]) => k.startsWith('rec:') && !v.done && (v.call || !ctx.calendar) && v.at >= oldest && k > at.after).sort((x, y) => (x[0] < y[0] ? -1 : 1))) {
     const transcript = await s.transcript(ctx, ref.slice(4)), call = b.calls.get(r.call);
-    if (transcript.length < ENOUGH) { if (r.at > Date.now() - 864e5) continue; return { read: [ref, null], next: { ...at, after: ref } }; } // Fathom may still be writing it
+    if (spoken(transcript) < BARELY) { if (r.at > Date.now() - records.SETTLE) continue; return { read: [ref, r.call ? EMPTY : null], next: { ...at, after: ref } }; } // Fathom may still be writing it
     const said = await reader.outcome(key, { title: r.title, closer: call?.closer || closer(r), prospect: call?.prospect || r.guests[0]?.name, transcript }); await claudeWorks();
     return { read: [ref, said], next: { ...at, after: ref } };
   }
@@ -100,7 +102,7 @@ async function step(c, s, ctx, at, state, done) {
     const { rows, next } = await s.page(ctx.key, at, s.everything ? 0 : state.since);
     return { next, alive: await keep(c, next ? { since: state.since, began: state.began, at: next } : done, !next, (q) => savePayments(q, c, rows)) };
   }
-  const found = at.step === 'match' ? { match: true, next: { step: 'read', after: '', from: state.range.from } } : at.step === 'read' ? await readNext(c, s, ctx, at) : at.step === 'hand' ? await handNext(c, s, ctx, at) : await s.page(ctx, at, state.range);
+  const found = at.step === 'match' ? { match: { from: dayStart(state.range.from), began: state.began, seen: ctx.calendarSeen }, next: { step: 'read', after: '', from: state.range.from } } : at.step === 'read' ? await readNext(c, s, ctx, at) : at.step === 'hand' ? await handNext(c, s, ctx, at) : await s.page(ctx, at, state.range);
   const next = found.next, alive = await keep(c, next ? { ...state, at: next } : done, !next, (q) => (found.hand ? saveHandoff(q, c, found.hand) : saveFound(q, c, found, ctx.calendar)));
   if (alive && found.hand) await post(c.offer, found.hand.call).catch((e) => { if (!(e instanceof Stop)) throw e; }); // the problem is shown on the Slack or Discord row
   return { next, alive };
@@ -121,8 +123,9 @@ async function update(c) {
   try {
     const ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} };
     if (!pay) {
-      const on = (await all('SELECT service FROM connections WHERE offer=$1', c.offer)).map((x) => x.service), first = CALENDARS.find((x) => on.includes(x));
+      const on = new Map((await all('SELECT service, state FROM connections WHERE offer=$1', c.offer)).map((x) => [x.service, x.state])), first = CALENDARS.find((x) => on.has(x));
       ctx.calendar = CALENDARS.includes(c.service) ? first === c.service : !!first; // booked calls come from one calendar only, so none is added twice
+      ctx.calendarSeen = first ? JSON.parse(on.get(first)).seen || 0 : 0;
     }
     do {
       if (!pay) ctx.known = (await records.open(direct, c.offer, c.service)).known;

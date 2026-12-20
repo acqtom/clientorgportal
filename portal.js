@@ -59,8 +59,8 @@ const offerOf = {
   entries: (id) => id.split('|')[0], huddles: (id) => id.split('|')[0], funnel: (id) => id.split('|')[0], settings: (id) => id.split('|')[0], ended: (id) => id.split('|')[1],
 };
 const maySee = (u, offer) => u.owner || u.offers.includes(offer);
-// Members work calls, leads, numbers, huddles and the kill list. Setup stays with the king admin.
-const mayWrite = (u, kind, id, offer) => u.owner || (maySee(u, offer) && kind !== 'clients' && (kind !== 'settings' || id.split('|')[1] === 'kill'));
+// Members work calls, leads, numbers and huddles. Setup stays with the king admin.
+const mayWrite = (u, kind, id, offer) => u.owner || (maySee(u, offer) && !['clients', 'settings'].includes(kind));
 const DENIED = 'Only the king admin can change that.';
 const isOffer = (o) => typeof o === 'string' && /^[a-z0-9-]+$/.test(o);
 async function change(u, { set = [], del = [] }) {
