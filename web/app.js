@@ -278,8 +278,10 @@
   }
   let shownDay, homeSpan = 'This month';
   // The king admin's own to-do list. Ticking one off removes it.
-  const todos = () => db.settings._home?.todo || [], saveTodos = (list) => put('settings', { ...db.settings, _home: { ...db.settings._home, todo: list } }); // stored as _home|todo
-  const todoCard = () => `<div><div class="row sec"><h2>To-do</h2><span class="mute">${todos().length || ''}</span></div><section class="card todo"><form class="todoadd" data-form="todo" novalidate><input name="text" placeholder="Add a to-do" maxlength="200" aria-label="New to-do" autocomplete="off"><button class="pill main sm">Add</button></form>${todos().length ? `<ul>${todos().map((x) => `<li><button class="todotick" data-act="tododone" data-id="${esc(x.id)}" aria-label="Done: ${esc(x.text)}"></button><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '<p class="mute">Nothing on the list.</p>'}</section></div>`;
+  // Each client's to-do list, for the king admin, opened from the Offers table. Ticking one off removes it.
+  const todos = (id) => db.settings[id]?.todo || [], saveTodos = (id, list) => put('settings', { ...db.settings, [id]: { ...db.settings[id], todo: list } });
+  const todoButton = (o) => { const n = todos(o.id).length; return `<button class="pill ${n ? 'chip' : 'line'} sm" data-act="todos" data-offer="${o.id}" aria-label="To-do for ${esc(o.name)}">${n ? `${n} to do` : '+ Add'}</button>`; };
+  const todoList = (id) => (todos(id).length ? `<ul>${todos(id).map((x) => `<li><button type="button" class="todotick" data-act="tododone" data-offer="${id}" data-id="${esc(x.id)}" aria-label="Done: ${esc(x.text)}"></button><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '<p class="mute">Nothing on the list.</p>');
   function homePage() {
     const t = shownDay = today(), first = t.slice(0, 8) + '01';
     const lastFirst = C.addMonths(first, -1), lastSame = C.addMonths(t, -1);
@@ -292,7 +294,7 @@
     const by = (v) => `${usdShort(v)} ${then}`;
     const offerRow = (o) => {
       const s = C.stats(callsFor(o.id), from, t);
-      return `<tr><td><a class="who" href="#/offers/${o.id}/today">${badge(o)}${esc(o.name)}</a></td>${[usd(s.cash), usd(s.revenue), s.deals, pct(s.showRate), pct(s.closeRate)].map((x) => `<td class="num">${x}</td>`).join('')}</tr>`;
+      return `<tr><td><a class="who" href="#/offers/${o.id}/today">${badge(o)}${esc(o.name)}</a></td>${[usd(s.cash), usd(s.revenue), s.deals, pct(s.showRate), pct(s.closeRate)].map((x) => `<td class="num">${x}</td>`).join('')}${me.owner ? `<td>${todoButton(o)}</td>` : ''}</tr>`;
     };
     $('.page').innerHTML = `
       <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
@@ -301,8 +303,8 @@
       <div class="stats six">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} ${then}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} ${then}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}${stat('Offers', num(db.clients.length), 'Client accounts right now')}${stat('Sales reps', num(repCount()), 'Closers and setters across all offers')}</div>
       <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(month.cash)}</span> ${delta(month.cash, lastMonth.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
-      <div class="${me.owner ? 'withtodo' : ''}"><div><div class="row sec"><h2>Offers</h2><span class="mute">${homeSpan}</span></div>
-      <section class="card scroll"><table><thead><tr><th>Offer</th><th>Cash collected</th><th>Revenue</th><th>Deals</th><th>Show rate</th><th>Close rate on pitched</th></tr></thead><tbody>${db.clients.map(offerRow).join('')}</tbody></table></section></div>${me.owner ? todoCard() : ''}</div>
+      <div class="row sec"><h2>Offers</h2><span class="mute">${homeSpan}</span></div>
+      <section class="card scroll"><table><thead><tr><th>Offer</th><th>Cash collected</th><th>Revenue</th><th>Deals</th><th>Show rate</th><th>Close rate on pitched</th>${me.owner ? '<th>To-do</th>' : ''}</tr></thead><tbody>${db.clients.map(offerRow).join('')}</tbody></table></section>
       <div class="row sec"><h2>Team today</h2><span class="mute">${day(t, longDay)}</span></div>${db.clients.map(teamCard).join('')}`;
     lineChart($('.chart'), {
       series: [{ values: cur, color: 'var(--blue)', fill: true }, { values: old, color: 'var(--dash)', dash: true }], count: days, height: 260, dot: true, ticks: spread(days, 5).map((i) => [i, i + 1]),
@@ -363,12 +365,13 @@
 
   // ---------- dialogs ----------
   // onSubmit returns an error message to show, or nothing when it saved.
+  const KEEP_OPEN = Symbol('keep open');
   function openDialog(title, body, onSubmit, extra = '', action = 'Save') {
     dialog.innerHTML = `<form novalidate><h2 id="dt">${esc(title)}</h2><div class="form">${body}</div><p class="error" role="alert"></p><div class="actions">${extra}<button type="button" class="pill line" data-act="close">Cancel</button><button class="pill main">${action}</button></div></form>`;
     dialog.setAttribute('aria-labelledby', 'dt');
     $('form', dialog).onsubmit = (e) => {
       e.preventDefault();
-      const form = e.target, done = (error) => { if (!form.isConnected) return; form.inert = false; if (error) $('.error', dialog).textContent = error; else { dialog.close(); render(); } };
+      const form = e.target, done = (error) => { if (!form.isConnected) return; form.inert = false; if (error === KEEP_OPEN) return; if (error) $('.error', dialog).textContent = error; else { dialog.close(); render(); } };
       const result = onSubmit(new FormData(form));
       if (result instanceof Promise) { form.inert = true; result.then(done); } else done(result);
     };
@@ -538,13 +541,21 @@
     if (d.change) setTimeout(() => CHANGE[d.change](e.target.value, d, e.target));
   });
   const FORMS = {};
-  FORMS.todo = (f) => {
-    const text = f.get('text').trim().slice(0, 200); if (!text) return;
-    if (saveTodos([...todos(), { id: crypto.randomUUID(), text }])) { render(); $('.todoadd input')?.focus(); }
+  // The dialog stays open while you add and tick, so a list can be worked through in one go.
+  ACT.todos = (d) => {
+    const o = db.clients.find((x) => x.id === d.offer);
+    openDialog(`To-do · ${o.name}`, `<div class="wide todo"><input name="text" placeholder="Add a to-do and press Enter" maxlength="200" aria-label="New to-do" autocomplete="off" autofocus><div class="todolist">${todoList(o.id)}</div></div>`, (f) => {
+      const text = f.get('text').trim().slice(0, 200), box = $('dialog [name=text]');
+      if (!text) return 'Type a to-do first.';
+      if (!saveTodos(o.id, [...todos(o.id), { id: crypto.randomUUID(), text }])) return 'Not saved.';
+      box.value = ''; box.focus(); $('dialog .todolist').innerHTML = todoList(o.id); $('dialog .error').textContent = ''; render();
+      return KEEP_OPEN;
+    }, '', 'Add');
+    $('dialog [data-act=close]').textContent = 'Done';
   };
   ACT.tododone = (d, b) => {
     if (b.disabled) return; b.disabled = true; b.closest('li').classList.add('done');
-    setTimeout(() => { if (saveTodos(todos().filter((x) => x.id !== d.id))) render(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
+    setTimeout(() => { if (saveTodos(d.offer, todos(d.offer).filter((x) => x.id !== d.id))) { const l = $('dialog .todolist'); if (l) l.innerHTML = todoList(d.offer); render(); } }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
   };
   document.addEventListener('submit', (e) => { const d = e.target.dataset; if (d.form) { e.preventDefault(); FORMS[d.form](new FormData(e.target), d); } });
   setInterval(() => { if (!document.hidden) sync(); }, 15000);

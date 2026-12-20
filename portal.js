@@ -62,8 +62,7 @@ const maySee = (u, offer) => u.owner || u.offers.includes(offer);
 // Members work calls, leads, numbers and huddles. Setup stays with the king admin.
 const mayWrite = (u, kind, id, offer) => u.owner || (maySee(u, offer) && !['clients', 'settings'].includes(kind));
 const DENIED = 'Only the king admin can change that.';
-// HOME holds the king admin's own things, like the home page to-do list. No client can be called this.
-const HOME = '_home', isOffer = (o) => o === HOME || (typeof o === 'string' && /^[a-z0-9-]+$/.test(o));
+const isOffer = (o) => typeof o === 'string' && /^[a-z0-9-]+$/.test(o);
 async function change(u, { set = [], del = [] }) {
   need(Array.isArray(set) && Array.isArray(del), 'Bad request.');
   const seen = new Set();
@@ -83,7 +82,7 @@ async function change(u, { set = [], del = [] }) {
     const rows = set.map(([kind, id, value]) => {
       const offer = offerOf[kind](id, value), was = old.get(`${kind}|${id}`);
       need((!was || maySee(u, was)) && mayWrite(u, kind, id, offer), DENIED, 403);
-      need(clients.has(offer) || (offer === HOME && kind === 'settings' && u.owner), 'That client has been deleted.', 409);
+      need(clients.has(offer), 'That client has been deleted.', 409);
       return [kind, id, offer, JSON.stringify(value)];
     });
     if (rows.length) await q.run('INSERT INTO items(kind, id, offer, value) SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) ON CONFLICT(kind, id) DO UPDATE SET offer=excluded.offer, value=excluded.value', ...[0, 1, 2, 3].map((i) => rows.map((x) => x[i])));
