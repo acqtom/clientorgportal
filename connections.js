@@ -200,7 +200,7 @@ async function sync(u, b) {
   return u.owner ? r : { more: r.more };
 }
 
-// ---------- Discord channels ----------
+// ---------- Discord and Slack channels ----------
 // Everything bulletin.js needs to know about one client.
 // fresh: every service has been read in the last 20 minutes, so a daily post has the whole day in it. force: post with what there is.
 async function brief(q, offer, extra, force) {
@@ -223,7 +223,7 @@ async function announce(offer, only, force) {
     let out, s;
     try {
       out = await transaction(async (q) => {
-        const c = await q.one('SELECT * FROM connections WHERE id=$1 FOR UPDATE', id), d = c && await brief(q, offer, JSON.parse(c.extra), force); if (!d) return null;
+        const c = await q.one('SELECT * FROM connections WHERE id=$1 FOR UPDATE', id), d = c && await brief(q, offer, JSON.parse(c.extra), force); if (!d) return null; d.app = c.service.startsWith('slack') ? 'slack' : 'discord';
         const r = bulletin[c.service](d, JSON.parse(c.state), !!only), next = JSON.stringify(r.state);
         if (next !== c.state) await q.run('UPDATE connections SET state=$1 WHERE id=$2', next, id);
         return r.text ? { c, next, text: r.text, users: r.users } : null;
@@ -240,7 +240,7 @@ async function announce(offer, only, force) {
   }
 }
 async function announceNow(b) {
-  need(['discordboard', 'discordcal', 'discordeod'].includes(b.service) && typeof b.offer === 'string', 'Bad request.'); need(secret(), NOT_SET, 503);
+  need(/^(discord|slack)(board|cal|eod)$/.test(b.service) && typeof b.offer === 'string', 'Bad request.'); need(secret(), NOT_SET, 503);
   need(await one('SELECT 1 AS x FROM connections WHERE offer=$1 AND service=$2', b.offer, b.service), 'Connect that channel first.', 404);
   await announce(b.offer, b.service); return {};
 }

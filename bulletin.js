@@ -1,4 +1,4 @@
-// What gets posted to each Discord channel. Every function here is pure: it takes a client's data and what the channel
+// What gets posted to each Discord or Slack channel. Written the way Discord formats text; sources.js turns it into Slack's. Every function here is pure: it takes a client's data and what the channel
 // has already been told, and returns the message and the new memory. connections.js loads the data and does the posting.
 const C = require('./web/calc.js'), M = require('./web/metrics.js');
 
@@ -13,9 +13,9 @@ const KEEP = 14, RECENT = 4; // days a call is remembered, and days back a resul
 const OFF = ['Cancelled', 'Rescheduled'];
 const handed = (c) => !!c.handoff?.sent || !!c.checks?.cleared || Object.entries(c.checks || {}).some(([k, on]) => on && /:handoff$/i.test(k));
 
-// Collects who gets tagged. Someone with no Discord ID on the Team page is named in bold instead.
+// Collects who gets tagged. Someone with no Discord or Slack ID on the Team page is named in bold instead.
 function people(d) {
-  const users = new Set(), id = (name) => d.team.find((p) => p.name === name)?.discord;
+  const users = new Set(), id = (name) => d.team.find((p) => p.name === name)?.[d.app || 'discord'];
   return { users, name: (n) => `**${safe(n)}**`, tag: (n) => { const x = id(n); if (!x) return `**${safe(n)}**`; users.add(x); return `<@${x}>`; } };
 }
 const setters = (d) => d.team.filter((p) => p.role === 'setter');
@@ -165,4 +165,5 @@ function eod(d, was, ask) {
   return { state: now, text, users: [...P.users] };
 }
 
-module.exports = { discordeod: eod, discordops: ops, discordwins: wins, discordboard: board, discordcal: tomorrow };
+const WRITERS = { eod, ops, wins, board, cal: tomorrow };
+module.exports = Object.fromEntries(['discord', 'slack'].flatMap((app) => Object.entries(WRITERS).map(([k, fn]) => [app + k, fn])));

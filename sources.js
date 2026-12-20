@@ -300,18 +300,23 @@ async function send(s, url, body) {
   if (!r.ok) throw new Stop(400, r.status === 429 ? `${s.name} asked us to slow down. Try again in a minute.` : `${s.name} didn’t accept that webhook. It may have been deleted. Make a new one and replace it here.`);
 }
 const hello = (name, what = 'Handoffs') => `${what} for ${name} will be posted here by the paidcoaching.com portal.`;
+const target = (extra) => need(!extra.target || (Number(extra.target) >= 1 && Number(extra.target) <= 500), 'Confirmed calls you want each day has to be a number from 1 to 500.');
+// Turns bulletin.js's text into Slack's: one star for bold, no backslashes, and tags only for the people listed.
+const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+const slackText = (text, users) => text.replace(/<@(\w+)>|\\(.)|\*\*|[&<>]/g, (all, id, kept) => (id ? (users.includes(id) ? all : '') : kept ? (/[*~`]/.test(kept) ? '' : HTML[kept] || kept) : all === '**' ? '*' : HTML[all]));
 // Only the real Slack and Discord addresses are accepted, so a saved webhook can't point the server anywhere else.
 const slack = {
   name: 'Slack', push: true, keyName: 'webhook',
   url(key) { const m = /^https:\/\/hooks\.slack\.com(\/services\/[A-Za-z0-9/]{20,100})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://hooks.slack.com/services/.'); return base('SLACK', 'https://hooks.slack.com') + m[1]; },
-  async check(key, extra, client) { await send(this, this.url(key), { text: hello(client) }); return {}; },
+  async check(key, extra, client) { target(extra); await send(this, this.url(key), { text: slackText(hello(client, this.about), []) }); return {}; },
+  say(key, text, users = []) { return send(this, this.url(key), { text: slackText(text, users) }); },
   post(key, title, text) { const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); return send(this, this.url(key), { text: `*${safe(title)}*\n${safe(text)}` }); },
 };
 const discord = {
   name: 'Discord', push: true, keyName: 'webhook',
   url(key) { const m = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com(\/api\/webhooks\/\d{10,30}\/[\w-]{30,120})$/.exec(key); need(m, 'Paste the webhook URL. It starts with https://discord.com/api/webhooks/.'); return base('DISCORD', 'https://discord.com') + m[1]; },
   async check(key, extra, client) {
-    need(!extra.target || (Number(extra.target) >= 1 && Number(extra.target) <= 500), 'Confirmed calls you want each day has to be a number from 1 to 500.');
+    target(extra);
     await send(this, this.url(key), { content: hello(client, this.about).slice(0, 1900), allowed_mentions: { parse: [] } }); return {};
   },
   post(key, title, text) { return this.say(key, `**${title}**\n${text}`); },
@@ -321,9 +326,9 @@ const discord = {
     for (const content of [...parts, part]) await send(this, this.url(key), { content, allowed_mentions: { parse: [], ...(users.length ? { users: users.filter((u) => content.includes(`<@${u}>`)).slice(0, 100) } : {}) } });
   },
 };
-// The other Discord channels. Each has its own webhook, and bulletin.js writes what they say.
-const channel = (name, about) => ({ ...discord, name, about });
-const discordops = channel('#sales-ops', 'Sales updates'), discordboard = channel('#leaderboard-updates', 'Leaderboard updates'), discordcal = channel('#tomorrow-calendar', 'Tomorrow’s calendar'), discordwins = channel('#wins', 'Wins'), discordeod = channel('#eod-sales-overview', 'The end of day sales overview');
+// The other channels, on Discord and on Slack. Each has its own webhook, and bulletin.js writes what they say.
+const CHANNELS = { ops: ['#sales-ops', 'Sales updates'], board: ['#leaderboard-updates', 'Leaderboard updates'], cal: ['#tomorrow-calendar', 'Tomorrow’s calendar'], wins: ['#wins', 'Wins'], eod: ['#eod-sales-overview', 'The end of day sales overview'] };
+const channels = Object.fromEntries(Object.entries({ discord, slack }).flatMap(([app, s]) => Object.entries(CHANNELS).map(([k, [name, about]]) => [app + k, { ...s, name: `${s.name} ${name}`, about }])));
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, discordops, discordboard, discordcal, discordwins, discordeod, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { calendly, ghl, close, fathom, meta, typeform, vturb, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };

@@ -236,6 +236,16 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     const n = S.seen.length, tick = async () => { const r = await fetch(base + '/api/tick'); assert.deepEqual([r.status, await r.json()], [200, {}]); }; await tick(); assert.ok(S.seen.length >= n); const m = S.seen.length; await tick(); assert.equal(S.seen.length, m, 'at most once a minute');
   });
 
+  await t.test('the same channels on Slack', async () => {
+    const hook = (n) => `https://hooks.slack.com/services/T000/B00${n}/` + 'C'.repeat(24), to = (n) => S.posts.filter((p) => p[0].includes(`/B00${n}/`)).map((p) => p[1].text); S.posts.length = 0;
+    assert.match((await connect('slackops', 'https://discord.com/api/webhooks/12345678901234/' + 'a'.repeat(60))).body.error, /hooks\.slack\.com/); assert.match((await connect('slackcal', hook(3), { target: '0' })).body.error, /number from 1/);
+    for (const [i, s] of ['slackops', 'slackboard', 'slackcal', 'slackwins', 'slackeod'].entries()) { await good(s, hook(i + 1), s === 'slackcal' ? { target: '7' } : {}); assert.equal(to(i + 1).length, 1); }
+    const one = { id: 'slk1', offer: IB, prospect: '<!channel> *A* & _b_', email: '', phone: '', date: today, time: '00:00', type: 'first', closer: 'Ben', setter: 'Alonzo', funnel: 'VSL', outcome: null, pitched: false, plan: '', revenue: 0, payments: [], bookedOn: today };
+    await save(['calls', 'slk1', one]); const team = (await map('clients'))[IB]; await save(['clients', IB, { ...team, team: team.team.map((p) => (p.name === 'Alonzo' ? { ...p, slack: 'U01ABC2DEF3' } : p)) }]); await save(['calls', 'slk1', { ...one, outcome: 'No-Show' }]);
+    const text = to(1).at(-1); assert.equal(to(1).length, 2); assert.ok(text.startsWith('👻 *&lt;!channel&gt; A &amp; _b_* *no-showed*'), text); assert.ok(text.includes('<@U01ABC2DEF3>, call them now') && !/\*\*|\\/.test(text), text);
+    for (const s of ['slackeod', 'slackcal', 'slackboard']) assert.equal((await post('announce', { offer: IB, service: s })).status, 200); assert.match(to(5)[1], /\*End of day sales overview/); assert.match(to(3)[1], /of 7 calls confirmed\*/); assert.match(to(2)[1], /\*Setter leaderboard\*/); assert.equal((await post('announce', { offer: IB, service: 'slackwins' })).status, 400);
+  });
+
   await t.test('who can do what, and what is left behind', async () => {
     const token = (await post('invite', { name: 'M', email: 'm@x.co', offers: [IB] })).body.link.split('=')[1], rep = (await post('join', { token, password: 'member-password' }, '')).cookie, view = await data(rep);
     assert.ok(view.links.length > 5 && view.links.every((l) => l.offer === IB && !('hint' in l) && !('extra' in l))); assert.ok(!JSON.stringify(await data()).match(/pit-good|calendly-good|hooks\.slack|sk-ant/));

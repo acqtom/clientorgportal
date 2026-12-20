@@ -459,7 +459,7 @@ select.pill{field-sizing:content}.pill.chip em{color:inherit}.pill.line em,butto
 .aim{margin:9px 0 6px}.tally small{font-size:11.5px;white-space:nowrap}.aim i{transition:width .5s cubic-bezier(.2,.8,.2,1)}.aim.hit i{background:var(--green)}
 .month{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:14px 0 14px}.month b{font-size:38px;font-weight:600;letter-spacing:-.04em}.aim.wide{position:relative;height:10px;overflow:visible;border-radius:99px}.aim.wide i{border-radius:99px}.aim.wide u{position:absolute;top:-4px;width:2px;height:18px;border-radius:2px;background:var(--ink);opacity:.55}.tally.paces{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:640px){.tally.paces{grid-template-columns:repeat(2,minmax(0,1fr))}.tally.paces small{white-space:normal}}
 @media(min-width:1001px){.service.chan{grid-template-columns:200px 1.2fr 1.1fr auto}.service.chan b{white-space:nowrap}}
-.in[data-k=discord]{width:130px}
+.in[data-k=discord],.in[data-k=slack]{width:130px}
 .owner{display:block;width:fit-content;max-width:190px;margin:3px 0 0 -4px;padding:1px 4px;border:0;border-radius:6px;background:transparent;color:var(--mid);font-size:12.5px;cursor:pointer;field-sizing:content;text-decoration:none}.owner:hover,.owner:focus-visible{background:var(--field)}.owner.none{color:var(--blue-ink)}.owner option{color:var(--ink);background:var(--card)}
 .tally.duo{grid-template-columns:repeat(2,minmax(0,1fr))}
 .login{white-space:nowrap}.login .quiet{margin-left:8px}.login .blue{color:var(--blue-ink)}
