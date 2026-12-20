@@ -276,28 +276,29 @@
     const withEmail = all.filter((p) => p.email), named = new Set(withEmail.map((p) => p.name));
     return new Set(withEmail.map((p) => p.email)).size + new Set(all.filter((p) => !p.email && !named.has(p.name)).map((p) => p.name)).size;
   }
-  let shownDay;
+  let shownDay, homeSpan = 'This month';
   function homePage() {
     const t = shownDay = today(), first = t.slice(0, 8) + '01';
     const lastFirst = C.addMonths(first, -1), lastSame = C.addMonths(t, -1);
-    const every = callsFor(), now = C.stats(every, first, t), prev = C.stats(every, lastFirst, lastSame), all = C.stats(every, '0000', '9999');
-    const days = C.daysInMonth(t);
+    const every = callsFor(), month = C.stats(every, first, t), lastMonth = C.stats(every, lastFirst, lastSame), all = C.stats(every, '0000', '9999');
+    const days = C.daysInMonth(t), daily = homeSpan === 'Today', from = daily ? t : first, then = daily ? 'yesterday' : `by ${day(lastSame)}`; // the cards and the Offers table; the chart is always the month
+    const now = daily ? C.stats(every, t, t) : month, prev = daily ? C.stats(every, C.addDays(t, -1), C.addDays(t, -1)) : lastMonth;
     const running = (from, n) => { const to = C.addDays(from, n - 1); let sum = 0; return C.buckets(every, from, to, 'Daily').map((b) => (sum += b.cash)); };
     const cur = running(first, +t.slice(8)), old = running(lastFirst, C.daysInMonth(lastFirst)).slice(0, days);
     const aov = (s) => (s.deals ? s.worth / s.deals : 0);
-    const by = (v) => `${usdShort(v)} by ${day(lastSame)}`;
+    const by = (v) => `${usdShort(v)} ${then}`;
     const offerRow = (o) => {
-      const s = C.stats(callsFor(o.id), first, t);
+      const s = C.stats(callsFor(o.id), from, t);
       return `<tr><td><a class="who" href="#/offers/${o.id}/today">${badge(o)}${esc(o.name)}</a></td>${[usd(s.cash), usd(s.revenue), s.deals, pct(s.showRate), pct(s.closeRate)].map((x) => `<td class="num">${x}</td>`).join('')}</tr>`;
     };
     $('.page').innerHTML = `
       <div class="row hello"><div><p class="eyebrow">${day(t, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p><h1>Welcome back, ${esc(me.name.split(' ')[0])}.</h1></div>
         <div class="clock num"><b></b><small></small><div><span>${esc(P.clock.city)}</span><span class="mute date"></span></div></div></div>
-      <div class="row sec first"><h2>This month</h2><span class="mute">All offers combined · ${rangeText(first, t)}</span></div>
-      <div class="stats six">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} by ${day(lastSame)}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} by ${day(lastSame)}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}${stat('Offers', num(db.clients.length), 'Client accounts right now')}${stat('Sales reps', num(repCount()), 'Closers and setters across all offers')}</div>
-      <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(now.cash)}</span> ${delta(now.cash, prev.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
+      <div class="row sec first"><h2>${homeSpan}</h2><div class="tools"><span class="mute">All offers combined · ${daily ? day(t) : rangeText(first, t)}</span><div class="seg">${['Today', 'This month'].map((l) => `<button data-act="homespan" data-k="${l}" aria-pressed="${homeSpan === l}">${l}</button>`).join('')}</div></div></div>
+      <div class="stats six">${stat('Cash collected', now.cash, by(prev.cash), true, delta(now.cash, prev.cash))}${stat('Sales calls taken', num(now.shown), `${num(prev.shown)} ${then}`, false, delta(now.shown, prev.shown))}${stat('Units closed', num(now.deals), `${num(prev.deals)} ${then}`, false, delta(now.deals, prev.deals))}${now.deals ? stat('AOV', aov(now), prev.deals ? by(aov(prev)) : 'Average paid per new customer', true, delta(aov(now), aov(prev))) : stat('AOV', '—', 'No units closed yet')}${stat('Offers', num(db.clients.length), 'Client accounts right now')}${stat('Sales reps', num(repCount()), 'Closers and setters across all offers')}</div>
+      <div class="duo"><section class="card pad"><div class="row head"><div><h3 class="label">Cash collected</h3><span class="total num">${usd(month.cash)}</span> ${delta(month.cash, lastMonth.cash)} <span class="mute">${rangeText(first, t)}</span></div><div class="legend"><span>This month</span><span class="dash">Last month</span></div></div><div class="chart" data-label="Running cash collected, this month against last month"></div></section>
         <section class="card pad"><h3 class="label" style="padding-bottom:12px">All time</h3><div class="kv">Revenue <b class="num">${usd(all.revenue)}</b></div><div class="kv">Cash collected <b class="num">${usd(all.cash)}</b></div><div class="kv">Deals closed <b class="num">${all.deals}</b></div></section></div>
-      <div class="row sec"><h2>Offers</h2><span class="mute">This month</span></div>
+      <div class="row sec"><h2>Offers</h2><span class="mute">${homeSpan}</span></div>
       <section class="card scroll"><table><thead><tr><th>Offer</th><th>Cash collected</th><th>Revenue</th><th>Deals</th><th>Show rate</th><th>Close rate on pitched</th></tr></thead><tbody>${db.clients.map(offerRow).join('')}</tbody></table></section>
       <div class="row sec"><h2>Team today</h2><span class="mute">${day(t, longDay)}</span></div>${db.clients.map(teamCard).join('')}`;
     lineChart($('.chart'), {
@@ -504,6 +505,7 @@
       };
       requestAnimationFrame(follow);
     },
+    homespan(d) { homeSpan = d.k; render(); },
     async signout() { await queue; try { await api('logout', {}); location.replace('/login'); } catch (e) { alert(e.message); } },
     oldfile() {
       const a = document.createElement('a'), old = Object.fromEntries(Object.keys(EMPTY).map((k) => [k, load(k, EMPTY[k])]));
