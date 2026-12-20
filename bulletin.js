@@ -21,7 +21,7 @@ function people(d) {
 const setters = (d) => d.team.filter((p) => p.role === 'setter');
 const recall = (d, fn) => Object.fromEntries(d.calls.filter((c) => c.date >= C.addDays(d.today, -KEEP)).map((c) => [c.id, fn(c)]));
 
-// A setter's numbers today against their KPIs.
+// A setter's numbers against their KPIs. Always today only, whatever dates are picked on Scorecards.
 function progress(d, p) {
   const x = C.stats(d.sales.filter((c) => c.setter === p.name), d.today, d.today), goals = M.goalsFor(d.daily, p), e = Object.fromEntries(M.ENTRIES.map((k) => [k, d.entries[`${d.offer}|${p.name}|${d.today}|${k}`]]));
   return [['dials', 'dials', M.dials(e) || 0], ['answered', 'connections', e.answered || 0], ['booked', 'booked', x.booked], ['commission', 'commission', Math.round(x.cash * (p.rate || 0) / 100)]]
@@ -84,7 +84,7 @@ function wins(d, was) {
 
 // #leaderboard-updates: a new leader as it happens, the table at 7 PM, and the winner on the 1st.
 function board(d, was, ask) {
-  const P = people(d), list = race(d), top = list[0]?.s.cash > 0 ? list[0].p : '', first = month(d), due = d.hour >= 19 && was.day !== d.today, parts = [];
+  const P = people(d), list = race(d), top = list[0]?.s.cash > 0 ? list[0].p : '', first = month(d), due = d.hour >= 19 && d.fresh !== false && was.day !== d.today, parts = [];
   const now = { base: 1, month: first, leader: top, day: due ? d.today : was.day || '' };
   const name = (x) => day(x, { month: 'long' }), left = C.span(d.today, C.addMonths(first, 1)) - 2, units = (x) => s(x.closes, 'unit');
   if (was.base && was.month !== first) { const from = C.addMonths(first, -1), [w] = race(d, from, C.addDays(first, -1)); if (w?.s.cash > 0) parts.push(`🏆 **${name(from)} winner:** ${P.tag(w.p)} with ${usd(w.s.cash)} collected. That’s the ${usd(M.PRIZE)}! Everyone starts from zero today.`); }
@@ -102,7 +102,7 @@ function board(d, was, ask) {
 
 // #tomorrow-calendar, at 5 PM: how many of tomorrow's calls are confirmed (only those count towards the target), who isn't confirmed, and who still owes bookings today.
 function tomorrow(d, was, ask) {
-  const due = d.hour >= 17 && was.day !== d.today, now = { base: 1, day: due ? d.today : was.day || '' };
+  const due = d.hour >= 17 && d.fresh !== false && was.day !== d.today, now = { base: 1, day: due ? d.today : was.day || '' };
   if (!ask && !(was.base && due)) return { state: now };
   const P = people(d), next = C.addDays(d.today, 1), on = d.calls.filter((c) => c.date === next && !OFF.includes(c.outcome)).sort((a, b) => (a.time || '99').localeCompare(b.time || '99')), want = Number(d.extra.target) || 10, gap = want - on.length; // gap: what is left to book even once every call is confirmed
   const loose = on.filter((c) => !handed(c)), behind = setters(d).map((p) => [p, progress(d, p).find((x) => x.k === 'booked')]).filter(([, k]) => k && !k.hit), by = new Map();
@@ -120,7 +120,7 @@ function tomorrow(d, was, ask) {
 const TIPS = { dials: 'get the dials in early', answered: 'call when people pick up, and redial no-answers', booked: 'ask for the booking in every conversation' };
 const pct = (a, b) => (b ? `${Math.round(a / b * 100)}%` : '—');
 function eod(d, was, ask) {
-  const due = d.hour >= 19 && was.day !== d.today, now = { base: 1, day: due ? d.today : was.day || '' };
+  const due = d.hour >= 19 && d.fresh !== false && was.day !== d.today, now = { base: 1, day: due ? d.today : was.day || '' };
   if (!ask && !(was.base && due)) return { state: now };
   const P = people(d), st = (role, name, from = d.today) => C.stats(role ? d.sales.filter((c) => c[role] === name) : d.sales, from, d.today), t = st(), mtd = st('', '', month(d));
   const open = d.calls.filter((c) => c.date === d.today && !c.outcome), later = open.filter((c) => c.time && +c.time.slice(0, 2) >= d.hour), unlogged = open.filter((c) => !later.includes(c));
@@ -151,10 +151,10 @@ function eod(d, was, ask) {
     `🙋 Showed: **${t.shown}** · No-shows: **${t.noShow}**${unlogged.length ? ` · Not logged: **${unlogged.length}**` : ''}${later.length ? ` · Still to come tonight: **${later.length}**` : ''}`,
     `📈 Show rate: **${pct(t.shown, t.shown + t.noShow)}**`,
     `🤝 Close rate: **${pct(t.closes, t.shown)}** · Closed: **${t.closes}**`,
-    ...(reps.length ? ['', '🎯 **Setters**', ...reps.flatMap(({ p, k, x, hit }) => [
+    ...(reps.length ? ['', '🎯 **Setters today**', ...reps.flatMap(({ p, k, x, hit }) => [
       `${!k.length ? '▫️' : hit === k.length ? '✅' : '❌'} ${P.name(p.name)}${k.length ? ` · ${hit === k.length ? `hit all ${k.length} KPIs` : `hit ${hit} of ${k.length} KPIs`}` : ''}`,
       [...k.map((y) => y.text), `${x.shown} showed`, `${pct(x.shown, x.shown + x.noShow)} show rate`, `${s(x.closes, 'unit')} closed`].join(' · ')])] : []),
-    ...(closers.length ? ['', '💼 **Closers**', ...closers.map(({ p, x }) => `${P.name(p.name)} · ${s(x.scheduled, 'call')} · ${x.shown} showed · ${x.closes} closed · ${pct(x.closes, x.shown)} close rate · ${usd(x.cash)}`)] : []),
+    ...(closers.length ? ['', '💼 **Closers today**', ...closers.map(({ p, x }) => `${P.name(p.name)} · ${s(x.scheduled, 'call')} · ${x.shown} showed · ${x.closes} closed · ${pct(x.closes, x.shown)} close rate · ${usd(x.cash)}`)] : []),
     ...(pace ? ['', `🗓️ **${day(d.today, { month: 'long' })} target: ${usd(pace.cash)} of ${usd(pace.goal)}** (${Math.floor(pace.share)}%)`,
       !pace.rest ? '🎉 Target hit.' : pace.on ? `✅ On track${pace.short <= -1 ? `, ${usd(-pace.short)} ahead` : ''}.` : `⚠️ Off track, ${usd(pace.short)} behind where today should be.`,
       `Run rate: ${usd(pace.run)} a day, on pace for ${usd(pace.projected)}.`,

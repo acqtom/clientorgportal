@@ -44,6 +44,8 @@ test('end of day: the numbers, each person, the month and tomorrow', () => {
   ['Sunday, Dec 20', 'Cash collected: **$3,500**', 'AOV: **$3,000** from 1 new sale', 'calendar: **5**, plus 1 cancelled or moved', 'Showed: **2** · No-shows: **1** · Not logged: **1** · Still to come tonight: **1**', 'Show rate: **67%**', 'Close rate: **50%** · Closed: **1**',
     '❌ **Kim**', '❌ **Lou** · hit 0 of 4 KPIs', '**Ben** · 5 calls · 2 showed · 1 closed · 50% close rate · $3,500', 'December target: $4,500 of $31,000** (14%)', 'Off track, $15,500 behind', 'Run rate: $225 a day, on pace for $6,975', 'Needed: $2,410 a day for the next 11 days',
     'Confirm 1 call for tomorrow: **Lead next**', 'log the result of 1 call from today: **Lead miss**', 'about 14 more sales'].forEach(has);
+  for (const [k, h] of [['discordeod', 19], ['discordcal', 17]]) { const held = B[k](d(h, { fresh: false }), s0); assert.equal(held.text, undefined, 'waits for today’s numbers'); assert.ok(B[k](d(h), held.state).text); }
+  const wide = data([call('y1', { date: '2026-12-19', bookedOn: '2026-12-19', outcome: 'Closed', payments: paid(800, '2026-12-19') })], { hour: 19, entries: { [`o|Kim|2026-12-19|newDials`]: 90, [`o|Kim|${T}|newDials`]: 7 } }); assert.match(B.discordeod(wide, s0).text, /7\/80 dials · 0\/15 connections · 0\/3 booked · \$0\/\$150 commission · 0 showed/, 'yesterday is never counted');
   assert.equal(B.discordeod(d(20), r.state).text, undefined, 'once a day'); assert.ok(!B.discordeod(d(19), s0).text.includes('target:')); assert.match(B.discordeod(data([], { team: [] }), {}, true).text, /Nothing missed today/);
 });
 

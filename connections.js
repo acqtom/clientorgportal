@@ -199,26 +199,28 @@ async function sync(u, b) {
 
 // ---------- Discord channels ----------
 // Everything bulletin.js needs to know about one client.
-async function brief(q, offer, extra) {
+// fresh: every service has been read in the last 20 minutes, so a daily post has the whole day in it. force: post with what there is.
+async function brief(q, offer, extra, force) {
   const now = Date.now(), today = dayOf(now), client = await q.one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); if (!client) return null;
   const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3)=$3)) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal'].map((k) => `${offer}|${k}`), today);
   const of = (kind) => rows.filter((r) => r.kind === kind), set = (k) => { const r = of('settings').find((x) => x.id === `${offer}|${k}`); return r && JSON.parse(r.value); };
   const calls = of('calls').map((r) => C.normalise(JSON.parse(r.value))), on = (await q.all('SELECT service FROM connections WHERE offer=$1 AND ready', offer)).map((x) => x.service).filter(isPay);
+  const read = (await q.all('SELECT service, synced, state, error FROM connections WHERE offer=$1', offer)).filter((x) => Object.hasOwn(SERVICES, x.service) && !SERVICES[x.service].push);
   return {
-    offer, today, hour: +clockOf(now).slice(0, 2), extra, team: JSON.parse(client.value).team || [], daily: set('daily'), monthGoal: set('monthGoal'), calls,
+    fresh: !!force || read.every((x) => Number(x.synced) > now - 2 * WAIT && (x.error || !JSON.parse(x.state).at)), offer, today, hour: +clockOf(now).slice(0, 2), extra, team: JSON.parse(client.value).team || [], daily: set('daily'), monthGoal: set('monthGoal'), calls,
     sales: on.length ? C.live(calls, of('payments').map((r) => JSON.parse(r.value)).filter((p) => on.includes(p.source)), set('payers')).calls : calls, // the same cash the portal shows
     entries: Object.fromEntries(of('entries').map((r) => [r.id, JSON.parse(r.value)])),
   };
 }
 // Posts whatever is new to a client's channels. What was said is saved before posting, so two updates at once can't say it twice.
 // only: a channel whose regular message someone asked for now.
-async function announce(offer, only) {
+async function announce(offer, only, force) {
   if (!secret()) return;
   for (const { id } of await all('SELECT id FROM connections WHERE offer=$1 AND service=ANY($2::text[]) ORDER BY service', offer, only ? [only] : Object.keys(bulletin))) {
     let out, s;
     try {
       out = await transaction(async (q) => {
-        const c = await q.one('SELECT * FROM connections WHERE id=$1 FOR UPDATE', id), d = c && await brief(q, offer, JSON.parse(c.extra)); if (!d) return null;
+        const c = await q.one('SELECT * FROM connections WHERE id=$1 FOR UPDATE', id), d = c && await brief(q, offer, JSON.parse(c.extra), force); if (!d) return null;
         const r = bulletin[c.service](d, JSON.parse(c.state), !!only), next = JSON.stringify(r.state);
         if (next !== c.state) await q.run('UPDATE connections SET state=$1 WHERE id=$2', next, id);
         return r.text ? { c, next, text: r.text, users: r.users } : null;
@@ -248,7 +250,7 @@ async function tick() {
     if (Date.now() - start > 3e4) break; // Vercel stops a request at 60 seconds, and one update can take 25
     try { await sync({ owner: true, offers: [] }, { offer: x.offer, service: x.service }); } catch (e) { if (!(e instanceof Stop)) console.error(e); }
   }
-  for (const { offer } of await all('SELECT DISTINCT offer FROM connections WHERE service=ANY($1::text[])', Object.keys(bulletin))) await announce(offer);
+  for (const { offer } of await all('SELECT DISTINCT offer FROM connections WHERE service=ANY($1::text[])', Object.keys(bulletin))) await announce(offer, undefined, true); // nothing else may run tonight, so the daily posts don't wait any longer
   return {};
 }
 const NOT_SET = 'One setup step first: add CONNECTIONS_KEY in Vercel, then redeploy. After that you can connect services.';
