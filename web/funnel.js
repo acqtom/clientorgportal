@@ -34,6 +34,18 @@
 
   // ---------- scorecards ----------
   const PERIODS = [['Today', 1], ['Past 3 days', 3], ['Past 7 days', 7], ['Past 30 days', 30], ['Past 90 days', 90]];
+  // The setters' race for the month. It always covers the calendar month, whatever dates are picked for the rest of the page.
+  const PRIZE = 500;
+  function podium(o) {
+    const t = today(), first = t.slice(0, 8) + '01', next = C.addMonths(first, 1), left = C.span(t, next) - 2, name = (d) => day(d, { month: 'long' });
+    // Most cash wins. Units closed, then calls booked, settle a tie.
+    const race = (from, to) => names(o, 'setter').map((p) => ({ p, s: C.stats(callsFor(o.id).filter((c) => c.setter === p), from, to) })).sort((a, b) => b.s.cash - a.s.cash || b.s.closes - a.s.closes || b.s.booked - a.s.booked);
+    const list = race(first, t), top = list.filter((x) => x.s.cash > 0).slice(0, 3), before = race(C.addMonths(first, -1), C.addDays(first, -1))[0], units = (s) => `${s.closes} ${s.closes === 1 ? 'unit' : 'units'}`;
+    const spot = (n) => { const x = top[n]; return `<div class="spot p${n + 1}">${x ? `<span class="face">${esc(x.p.slice(0, 1).toUpperCase())}</span><b>${esc(x.p)}</b><span class="num">${usdShort(x.s.cash)}</span><small class="mute">${units(x.s)}</small>` : '<small class="mute">Open</small>'}<div class="step">${n ? `<b>${n + 1}</b>` : `${icon('cup')}<b>${usdShort(PRIZE)}</b>`}</div></div>`; };
+    return `<section class="card pad"><div class="row"><h2 class="blue">Setter leaderboard</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">Most cash collected this month wins ${usdShort(PRIZE)} cash.</p>
+      ${list.length ? `<div class="podium">${[1, 0, 2].map(spot).join('')}</div>${list.slice(top.length).map((x, i) => `<div class="leader"><span class="place mute">${x.s.cash > 0 ? i + 4 : '–'}</span><div>${esc(x.p)} <small class="mute">${units(x.s)}</small></div><b class="num">${usdShort(x.s.cash)}</b></div>`).join('')}` : '<p class="mute gapt">Nobody in this seat yet.</p>'}
+      ${before?.s.cash ? `<p class="mute gapt">${name(C.addMonths(first, -1))} winner: <b>${esc(before.p)}</b> with ${usdShort(before.s.cash)}</p>` : ''}</section>`;
+  }
   let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {
     const t = today(), [from, to] = custom || [C.addDays(t, 1 - PERIODS.find(([l]) => l === period)[1]), t], days = Array.from({ length: C.span(from, to) }, (_, i) => C.addDays(from, i));
@@ -58,7 +70,7 @@
     const total = [['Cash collected', usdShort(team.cash), 'Every payment in this period'], ['Cash per new sale (AOV)', team.deals ? show(team.worth / team.deals, '$') : '—', 'First payments ÷ new sales. Later payments from the same person don’t count'],
       ['Close rate', show(M.pc(team.closes, team.shown), '%'), 'Units closed ÷ shown calls'], showRate, units, dialled, reached, booked, shown, earned];
     page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
-      <div class="halves mb">${board('setter')}${board('closer')}</div>
+      <div class="halves mb">${podium(o)}${board('closer')}</div>
       <section class="card pad mb"><h2 class="blue">Overall team</h2><div class="tally five">${total.map(item).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>
       ${cards.map(({ p, s, e, commission }) => `<section class="card pad mb"><div class="row"><h2>${esc(p.name)}</h2>${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}</div><div class="tally">${numbers(s, e, commission).map(item).join('')}</div></section>`).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
       <details class="card pad"><summary class="blue">Turn a cash goal into targets</summary><form class="form goal" data-form="goal" data-offer="${o.id}"><label>Monthly cash goal per closer ($)<input name="goal" inputmode="decimal" placeholder="50,000"></label><label>Cash per sale ($)<input name="per" inputmode="decimal" placeholder="2,000"></label><label>Close rate on calls shown (%)<input name="close" inputmode="decimal" placeholder="25"></label><label>Show rate (%)<input name="show" inputmode="decimal" placeholder="60"></label><p class="wide mute">This sets each closer’s weekly targets for cash, deals, calls shown and calls scheduled.</p><button class="pill main">Set weekly targets</button></form></details>`);
