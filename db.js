@@ -26,7 +26,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS answers(offer TEXT, id TEXT, at BIGINT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(offer, id))', // form answers, for Lead DNA: see connections.js
   'CREATE TABLE IF NOT EXISTS meta(one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), v INTEGER NOT NULL)',
   'INSERT INTO meta(v) VALUES(1) ON CONFLICT DO NOTHING',
-  'ALTER TABLE meta ADD COLUMN IF NOT EXISTS owner TEXT', // which OWNER_EMAIL and OWNER_PASSWORD the king admin was last given: see portal.js
+  'ALTER TABLE meta ADD COLUMN IF NOT EXISTS owner TEXT',
+  'ALTER TABLE meta ADD COLUMN IF NOT EXISTS imported BIGINT', // when the old database's data was copied in: see migrate.js // which OWNER_EMAIL and OWNER_PASSWORD the king admin was last given: see portal.js
   "CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, offer TEXT NOT NULL, service TEXT NOT NULL, key TEXT NOT NULL, hint TEXT NOT NULL, state TEXT NOT NULL, ready BOOLEAN NOT NULL DEFAULT FALSE, error TEXT NOT NULL DEFAULT '', synced BIGINT NOT NULL DEFAULT 0, busy BIGINT NOT NULL DEFAULT 0, UNIQUE(offer, service))",
   "ALTER TABLE connections ADD COLUMN IF NOT EXISTS extra TEXT NOT NULL DEFAULT '{}'",
   'CREATE TABLE IF NOT EXISTS synced(offer TEXT, service TEXT, ref TEXT, value TEXT NOT NULL, PRIMARY KEY(offer, service, ref))', // what each service last sent: see records.js
@@ -63,4 +64,6 @@ async function connect() {
 let opening, db;
 // A database that can't be reached or set up says why, in its own words: these carry no one's data.
 const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; if (e instanceof Stop) throw e; console.error(e); throw new Stop(503, `The database isn’t working: ${String(e.message || e).slice(0, 300)}`); }));
-module.exports = { address, ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };
+// The database used before Supabase, if it is still connected: its data can be copied in once (migrate.js).
+const oldUrl = own && (E.DATABASE_URL || E.POSTGRES_URL) ? E.DATABASE_URL || E.POSTGRES_URL : '';
+module.exports = { oldUrl, address, ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };

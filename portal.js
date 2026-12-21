@@ -150,7 +150,7 @@ const signedIn = {
 const clientIds = async (v) => { need(Array.isArray(v) && v.every((x) => typeof x === 'string'), 'Bad request.'); return JSON.stringify((await all("SELECT id FROM items WHERE kind='clients' AND id=ANY($1::text[])", v)).map((x) => x.id)); };
 const member = async (id) => { const u = await one('SELECT * FROM users WHERE id=$1', text(id, 100)); need(u, 'That person was already removed.', 404); need(u.role !== 'owner', 'The king admin can’t be changed here.'); return u; };
 const ownerOnly = {
-  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b), dnaread: (b) => connections.profile(String(b.offer || '')),
+  connect: (b) => connections.connect(b), disconnect: (b) => connections.disconnect(b), events: (b) => connections.events(b), choose: (b) => connections.choose(b), announce: (b) => connections.announceNow(b), dnaread: (b) => connections.profile(String(b.offer || '')), copyold: () => require('./migrate.js').copyOld(),
   async setup() { return connections.isSetUp() ? { ready: true } : { ready: false, value: crypto.randomBytes(32).toString('base64url') }; },
   async people() { return { people: (await all("SELECT id, name, email, role, offers, password IS NOT NULL AS joined, EXISTS(SELECT 1 FROM invites WHERE user_id=users.id AND expires>$1) AS open FROM users ORDER BY role='owner' DESC, name", Date.now())).map((p) => ({ ...p, offers: JSON.parse(p.offers) })) }; },
   async invite(b, req) {

@@ -678,10 +678,15 @@ Read it all before you're considered onboarded.
       sync(true).then(() => (PUSH.includes(d.k) ? null : s.events ? ACT.payedit(d) : bringIn(d)));
     }, '', 'Connect');
   };
+  ACT.copyold = async () => {
+    if (!confirm('Copy everything from the old Neon database into this one? Calls, clients and settings from Neon replace the same ones here. It can only run once.')) return;
+    try { const { counts } = await A.api('copyold', {}); await A.sync(true); render(); alert(`Copied: ${counts.items} calls, clients and settings, ${counts.users} people (you stay as you are) and ${counts.connections} connections.`); } catch (e) { alert(e.message); }
+  };
   clientPages.integrations = (o) => page(`<h1 class="title">Integrations</h1><p class="mute gapt">${ready(o.id).length ? 'Cash, units and AOV come from the payment services connected here. Cash typed in by hand is left out, so nothing counts twice.' : 'No payment service is connected yet, so cash is added by hand.'}</p>
     <section class="card pad gapt"><h2 class="blue">Payments</h2>${Object.keys(PAY).map((k) => serviceRow(o, k)).join('')}</section>${matchList(o)}
     ${GROUPS.map(([g, list]) => `<section class="card pad gapt"><h2 class="blue">${g}</h2>${list.map((k) => serviceRow(o, k)).join('')}${list.includes('vturb') ? '<div class="service pay chan"><b><i class="dot grey"></i>Trakyo</b><span>Shows which ad each lead came from</span><span class="mute">No public Trakyo API found to connect to</span><span class="tag grey">Not available</span></div>' : ''}</section>`).join('')}
-    <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>`);
+    <p class="mute note2">Anything you type over stays yours: updates never replace a number or a detail someone changed.</p>
+    ${document.body.classList.contains('member') ? '' : `<section class="card pad gapt"><h2 class="blue">Old database</h2><p class="mute wide">Copies every client’s calls, team, settings, numbers and connected services from the Neon database the portal used until December 22. It runs once. Neon has to be working again first: upgraded, or after its free allowance resets.</p><button class="pill main gapt" data-act="copyold">Copy the old data</button></section>`}`);
 
   window.Client = { page, cfg, setCfg, names, amount, box, outcomes, download, people, clientOf, handed, ticked, clock, byTime, goalsFor };
 })();
