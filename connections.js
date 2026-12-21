@@ -125,13 +125,16 @@ function range(state, days = 14) {
   return { today, from: !last ? back(days - 1) : last < back(60) ? back(60) : last < back(2) ? last : back(2) };
 }
 // Reads for a few seconds and remembers its place, so a long history comes in over several calls.
+// When the way a service is read changes, its last two weeks are read once more. Raise the number to do it again.
+const REREAD = { ghl: 1 }; // 1: call length and result moved to meta.call
 async function update(c) {
-  const s = SERVICES[c.service], state = JSON.parse(c.state), pay = isPay(c.service), stop = Date.now() + 15000;
+  const s = SERVICES[c.service], saved = JSON.parse(c.state), state = (REREAD[c.service] || 0) > (saved.reread || 0) && !saved.at ? { ...(saved.deep ? { deep: true } : {}) } : saved;
+  if (REREAD[c.service]) state.reread = REREAD[c.service]; pay = isPay(c.service), stop = Date.now() + 15000;
   state.began ||= Date.now();
   if (s.reach && !state.seen && state.range?.from < addDays(dayOf(Date.now()), -s.reach)) { delete state.range; delete state.at; } // a first update that began further back starts again
   if (!pay && !state.range) { state.range = range(state, s.reach); if (CALENDARS.includes(c.service) && !state.deep) state.range.back = addDays(state.range.today, -BACK); }
   let at = state.at || (pay ? START : s.first(state.range));
-  const done = pay ? { since: state.began - OVERLAP } : { seen: state.began, ...(state.deep ? { deep: true } : {}) };
+  const done = pay ? { since: state.began - OVERLAP } : { seen: state.began, ...(state.deep ? { deep: true } : {}), ...(state.reread ? { reread: state.reread } : {}) };
   try {
     const ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} };
     if (!pay) {
@@ -152,7 +155,7 @@ async function update(c) {
       await run("UPDATE connections SET error=$1 WHERE offer=$2 AND service='claude'", e.message, SHARED); await keep(c, done, true, async () => false); return { more: false };
     }
     // A saved place can go stale between updates. The next try starts this update over.
-    await run('UPDATE connections SET error=$1, state=$2 WHERE id=$3', e.message, !pay && [400, 404, 410, 422].includes(e.code) ? JSON.stringify({ seen: state.seen, ...(state.deep ? { deep: true } : {}) }) : (await one('SELECT state FROM connections WHERE id=$1', c.id))?.state ?? '{}', c.id);
+    await run('UPDATE connections SET error=$1, state=$2 WHERE id=$3', e.message, !pay && [400, 404, 410, 422].includes(e.code) ? JSON.stringify({ seen: state.seen, ...(state.deep ? { deep: true } : {}), ...(state.reread ? { reread: state.reread } : {}) }) : (await one('SELECT state FROM connections WHERE id=$1', c.id))?.state ?? '{}', c.id);
     return { more: false, error: e.message };
   }
 }

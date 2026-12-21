@@ -87,6 +87,8 @@ const ghl = {
   messages(c, from, to, cursor, contactId) { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder: 'asc', ...(contactId ? { contactId } : {}), ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
   async calendars(c) { return list(ghl, (await ghl.call(c.key, '/calendars/', { locationId: c.extra.location }, null, '2021-04-15')).calendars); },
   users(c) { return c.memo.users ??= ghl.call(c.key, '/users/', { locationId: c.extra.location }).then((r) => new Map(list(ghl, r.users).map((u) => [u.id, { name: str(u.name || `${u.firstName || ''} ${u.lastName || ''}`), email: low(u.email) }]))); },
+  // GoHighLevel moved a call's length and result to meta.call. The old names are still read, for older messages.
+  secs: (x) => Number(x.meta?.call?.duration ?? x.meta?.callDuration) || 0, status: (x) => String(x.meta?.call?.status ?? x.meta?.callStatus ?? ''),
   person: (x = {}) => ({ name: str(x.name || x.contactName || [x.firstName, x.lastName].filter(Boolean).join(' ') || [x.firstNameLowerCase, x.lastNameLowerCase].filter(Boolean).join(' ') || x.email || x.phone), email: low(x.email), phone: str(x.phone) }),
   contact: (c, id) => ((c.memo.people ??= new Map()).get(id) || (c.memo.people.set(id, ghl.call(c.key, `/contacts/${encodeURIComponent(id)}`).then((r) => ghl.person(r.contact), (e) => { if (e.code === 404 || e.code === 400) return ghl.person(); throw e; })), c.memo.people.get(id))),
   async check(key, extra) {
@@ -118,8 +120,8 @@ const ghl = {
     for (let cursor = '', n = 0; n < 30; n++) {
       const r1 = await ghl.messages(c, from, to, cursor);
       for (const x of list(ghl, r1.messages)) {
-        const t = ms(x.dateAdded), secs = Number(x.meta?.callDuration) || 0; if (!t || !x.contactId || dayOf(t) !== at.day) continue;
-        dials.push({ id: x.id, at: t, out: x.direction === 'outbound', secs, answered: ['completed', 'answered'].includes(x.meta?.callStatus) && secs >= 30, user: users.get(x.userId) || {}, lead: x.contactId }); // “completed” also covers voicemail, so very short ones don't count
+        const t = ms(x.dateAdded), secs = ghl.secs(x); if (!t || !x.contactId || dayOf(t) !== at.day) continue;
+        dials.push({ id: x.id, at: t, out: x.direction === 'outbound', secs, answered: ['completed', 'answered'].includes(ghl.status(x)) && secs >= 30, user: users.get(x.userId) || {}, lead: x.contactId }); // “completed” also covers voicemail, so very short ones don't count
       }
       cursor = r1.nextCursor; if (!cursor || !r1.messages.length) break;
     }
@@ -132,7 +134,7 @@ const ghl = {
     const digits = call.phone.replace(/\D/g, ''), number = call.phone.trim().startsWith('+') ? '+' + digits : digits.length === 10 ? '+1' + digits : digits.length > 10 ? '+' + digits : '';
     const contact = c.known.get('claim:' + call.id)?.contact || (call.email && await find({ email: call.email })) || (number && await find({ number })); if (!contact) return { id: call.id, dials: [] };
     const users = await ghl.users(c), end = Math.min(Date.now(), dayStart(addDays(call.date, 1))), got = list(ghl, (await ghl.messages(c, new Date(dayStart(addDays(call.date, -14))).toISOString(), new Date(end).toISOString(), '', contact)).messages);
-    return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ at: ms(x.dateAdded), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(x.meta?.callStatus) && (Number(x.meta?.callDuration) || 0) >= 30 })) };
+    return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ at: ms(x.dateAdded), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(ghl.status(x)) && ghl.secs(x) >= 30 })) };
   },
   async transcript(c, id) {
     let r; try { r = await ghl.call(c.key, `/conversations/locations/${c.extra.location}/messages/${encodeURIComponent(id)}/transcription`, null, null, '2021-04-15'); } catch (e) { if ([400, 404, 422].includes(e.code)) return ''; throw e; }
