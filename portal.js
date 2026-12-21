@@ -166,16 +166,16 @@ const ownerOnly = {
 
 // The first time the portal meets an empty database it creates the king admin.
 // After that, changing OWNER_PASSWORD (or OWNER_EMAIL) in Vercel and redeploying sets the king admin's sign-in to it, once:
-// Vercel can't show a sensitive value again, so this is the way back in. The mark is keyed with CONNECTIONS_KEY, so the database alone can't be used to guess the password.
-const ownerMark = (email, password) => { const k = process.env.CONNECTIONS_KEY || ''; return k.length >= 32 && isEmail(email) && password.length >= 10 ? crypto.createHmac('sha256', k).update(`${email}\n${password}`).digest('hex') : null; };
+// Vercel can't show a sensitive value again, so this is the way back in. The mark is hashed like a password, so it can't be used to guess one.
+const ownerPair = (email, password) => (isEmail(email) && password.length >= 10 ? `${email}\n${password}` : null);
 async function ownerFromVercel(owner, email, name, password) {
-  const mark = ownerMark(email, password), was = (await one('SELECT owner FROM meta'))?.owner; if (!mark || mark === was) return;
+  const pair = ownerPair(email, password), was = (await one('SELECT owner FROM meta'))?.owner; if (!pair || (/^[0-9a-f]{32}:[0-9a-f]{64}$/.test(was || '') && await checkPassword(pair, was))) return;
   if (was) { // changed in Vercel since last time
     const taken = await one('SELECT 1 AS x FROM users WHERE email=$1 AND id<>$2', email, owner.id);
     await run(`UPDATE users SET password=$1, name=$2${taken ? '' : ', email=$4'} WHERE id=$3`, await hashPassword(password), name, owner.id, ...(taken ? [] : [email]));
     await run('DELETE FROM sessions WHERE user_id=$1', owner.id); // signed out everywhere, to sign in with the new password
   }
-  await run('UPDATE meta SET owner=$1', mark);
+  await run('UPDATE meta SET owner=$1', await hashPassword(pair));
 }
 let setup;
 const prepare = () => (setup ??= (async () => {
@@ -189,7 +189,7 @@ const prepare = () => (setup ??= (async () => {
     await q.one('SELECT v FROM meta FOR UPDATE'); // two first visits at once still make one king admin
     if (await q.one("SELECT 1 AS x FROM users WHERE role='owner'")) return;
     await q.run("INSERT INTO users VALUES($1,$2,$3,'owner','[]',$4)", crypto.randomUUID(), email, OWNER_NAME, hash);
-    await q.run('UPDATE meta SET owner=$1', ownerMark(email, OWNER_PASSWORD));
+    await q.run('UPDATE meta SET owner=$1', await hashPassword(ownerPair(email, OWNER_PASSWORD)));
     await q.run("INSERT INTO items(kind, id, offer, value) VALUES('clients',$1,$1,$2) ON CONFLICT DO NOTHING", first.id, JSON.stringify(first));
   });
 })().catch((e) => { setup = null; throw e; }));
