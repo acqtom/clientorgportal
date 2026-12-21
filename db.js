@@ -9,10 +9,14 @@ function address(raw) {
   return u.href;
 }
 // Supabase connected under the name STORAGE comes first: the Neon one (DATABASE_URL) ran out of its free allowance.
-const url = address(process.env.STORAGE_POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL);
+// That Supabase database also holds another app's tables, so the portal keeps its own in a schema named portal and never sees theirs.
+// Its session connection (not the pooled one) keeps the schema setting for as long as the connection lasts.
+const E = process.env, own = !!(E.STORAGE_POSTGRES_URL_NON_POOLING || E.STORAGE_POSTGRES_URL), PLACE = own ? 'portal' : '';
+const url = address(E.STORAGE_POSTGRES_URL_NON_POOLING || E.STORAGE_POSTGRES_URL || E.DATABASE_URL || E.POSTGRES_URL);
 
 const SCHEMA = [
   'SELECT pg_advisory_xact_lock(4100)', // two servers starting at once take turns
+  ...(PLACE ? [`CREATE SCHEMA IF NOT EXISTS ${PLACE}`, `SET LOCAL search_path TO ${PLACE}`] : []),
   'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, offers TEXT NOT NULL, password TEXT)',
   'CREATE TABLE IF NOT EXISTS invites(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL)',
@@ -37,7 +41,8 @@ const helpers = (query) => ({
 async function connect() {
   if (url) {
     const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000 });
+    const pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000, ...(PLACE ? { options: `-c search_path=${PLACE}` } : {}) });
+    if (PLACE) pool.on('connect', (c) => { c.query(`SET search_path TO ${PLACE}`).catch(() => {}); }); // in case the connection drops the startup setting
     pool.on('error', (e) => console.error('Database connection dropped:', e.message));
     return {
       ...helpers((sql, a) => pool.query(sql, a)),
