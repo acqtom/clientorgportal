@@ -55,5 +55,6 @@ async function connect() {
   return { ...helpers((sql, a) => pg.query(sql, a)), transaction: (fn) => pg.transaction((t) => fn(helpers((sql, a) => t.query(sql, a)))) };
 }
 let opening, db;
-const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; throw e; }));
+// A database that can't be reached or set up says why, in its own words: these carry no one's data.
+const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; if (e instanceof Stop) throw e; console.error(e); throw new Stop(503, `The database isn’t working: ${String(e.message || e).slice(0, 300)}`); }));
 module.exports = { address, ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };
