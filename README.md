@@ -71,7 +71,7 @@ The king admin connects them per client on Integrations. Claude is connected onc
 Settings in the Vercel project (Settings, Environment Variables). Redeploy after changing any.
 
 - `STORAGE_POSTGRES_URL`: added by Vercel when the Supabase database is connected under Storage with the name STORAGE. It is used first. Without it the portal uses `DATABASE_URL` or `POSTGRES_URL` (a Neon database, for example). Any Postgres works.
-- `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD`: the king admin, for the first visit only.
+- `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD`: the king admin. They create the account on an empty database. Changing them later and redeploying sets the king admin’s sign-in to the new values, once (this needs `CONNECTIONS_KEY`).
 - `RESEND_API_KEY` and `MAIL_FROM` (for example `paidcoaching.com <portal@paidcoaching.com>`): invite emails through Resend. The domain has to be verified there. Without them, the People page shows the link to send yourself.
 - `CONNECTIONS_KEY`: at least 32 random characters. Encrypts each client's API keys. The portal suggests a value the first time you press Connect. If it changes, every key has to be connected again.
 - `PORTAL_URL`: `https://org.paidcoaching.com`, so emailed links always use that address.
