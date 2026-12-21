@@ -1,4 +1,4 @@
-// Postgres. Online it uses DATABASE_URL; on a computer, with no DATABASE_URL, it runs a small Postgres inside the app and keeps it in data/.
+// Postgres. Online it uses the Supabase database connected in Vercel as STORAGE, else DATABASE_URL; on a computer, with no DATABASE_URL, it runs a small Postgres inside the app and keeps it in data/.
 const path = require('node:path');
 const { Stop } = require('./stop.js');
 // Supabase signs its certificates itself, which pg rejects by default. This keeps the connection encrypted without checking the signer.
@@ -8,7 +8,8 @@ function address(raw) {
   if (/\.supabase\.(com|co)$/.test(u.hostname)) { u.searchParams.set('sslmode', 'require'); u.searchParams.set('uselibpqcompat', 'true'); }
   return u.href;
 }
-const url = address(process.env.DATABASE_URL || process.env.POSTGRES_URL);
+// Supabase connected under the name STORAGE comes first: the Neon one (DATABASE_URL) ran out of its free allowance.
+const url = address(process.env.STORAGE_POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL);
 
 const SCHEMA = [
   'SELECT pg_advisory_xact_lock(4100)', // two servers starting at once take turns
