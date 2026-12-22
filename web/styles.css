@@ -496,3 +496,7 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .tag{display:inline-block;font-size:12px;padding:3px 9px;border-radius:20px;margin:0 5px 5px 0;background:var(--soft)}.tag.problem{background:var(--red-bg);color:var(--red)}.tag.wants{background:var(--blue-bg);color:var(--blue-ink)}.tag.objection{background:#fdeed2;color:#7d500a}
 [data-theme=dark] .tag.objection{background:#382c14;color:#eabf6b}
 @media(max-width:900px){.dstats{grid-template-columns:1fr 1fr}.dline{grid-template-columns:1fr;gap:4px}}
+
+/* Closer commission: the month's commission stands out, with a bar toward their goal */
+.earn{margin:16px 0 18px;padding:18px 20px;border-radius:16px;background:color-mix(in srgb,var(--blue) 9%,var(--card))}.earn>p{margin:0;font-weight:600;color:var(--blue-ink)}.earn>b{display:block;font-size:46px;font-weight:650;letter-spacing:-.04em;line-height:1.1;color:var(--blue-ink);margin:4px 0 2px}.earn>.mute{color:var(--mid)}
+.earn .track{margin-top:16px;background:color-mix(in srgb,var(--blue) 18%,var(--card))}.earn .goal{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;color:var(--mid)}.earn>.pill{display:flex;margin-top:14px}
