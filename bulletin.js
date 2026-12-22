@@ -79,17 +79,37 @@ function ops(d, was) {
   return { state: now, text: out.join('\n'), users: [...P.users] };
 }
 
-// #wins: closes, and a setter hitting every KPI.
+// Commission so far this month, touch-ups included, for everyone with a commission % on the Team page.
+// Setters earn their % of the cash on calls they set. A closer earns their % on calls a setter booked and 15% on calls they set
+// themselves; a lone closer gets all the cash, so payments that match no booked call count at their %. The same sums as Scorecards.
+const SELF_RATE = 15, STEP = 1000;
+function commissions(d) {
+  const first = month(d), raw = d.adjust?.[first.slice(0, 7)] || {}, closers = d.team.filter((p) => p.role === 'closer'), out = {};
+  for (const x of race(d)) { const p = setters(d).find((y) => y.name === x.p); if (p?.rate) out['setter|' + p.name] = { name: p.name, pay: x.s.cash * p.rate / 100 }; }
+  for (const p of closers.filter((y) => y.rate)) {
+    const cash = (list) => C.stats(list, first, d.today).cash, mine = d.sales.filter((c) => c.closer === p.name), f = raw['closer|' + p.name] || {};
+    const own = cash(mine.filter((c) => !c.setter || c.setter === c.closer)) + (f.own || 0), set = (closers.length === 1 ? cash(d.sales) : cash(mine)) - (own - (f.own || 0)) + (f.set || 0);
+    out['closer|' + p.name] = { name: p.name, pay: set * p.rate / 100 + own * SELF_RATE / 100 };
+  }
+  return out;
+}
+
+// #wins: closes, a setter hitting every KPI, and every $1,000 of commission someone passes this month.
 function wins(d, was) {
   const P = people(d), lines = [], closed = Object.keys(recall(d, (c) => c.outcome === 'Closed')).filter((id) => d.calls.find((c) => c.id === id).outcome === 'Closed');
   const hit = setters(d).map((p) => ({ p, list: progress(d, p) })).filter((x) => x.list.length && x.list.every((y) => y.hit)), told = was.day === d.today ? was.hit || [] : [];
-  const now = { base: 1, closed, day: d.today, hit: [...new Set([...told, ...hit.map((x) => x.p.name)])] };
+  const pay = commissions(d), levels = Object.fromEntries(Object.entries(pay).map(([k, v]) => [k, Math.floor(v.pay / STEP)])), first = month(d);
+  // The first look, and a new month, only remember where people are, so nobody is congratulated twice.
+  const known = was.paid?.month === first ? was.paid.at : was.paid ? {} : null, at = { ...levels };
+  if (known) for (const [k, n] of Object.entries(known)) at[k] = Math.max(n, levels[k] ?? 0);
+  const now = { base: 1, closed, day: d.today, hit: [...new Set([...told, ...hit.map((x) => x.p.name)])], paid: { month: first, at } };
   if (!was.base) return { state: now };
   for (const c of d.calls.filter((x) => closed.includes(x.id) && !was.closed?.includes(x.id) && x.date >= C.addDays(d.today, -RECENT))) {
     lines.push(`💰 ${c.closer ? `${P.tag(c.closer)} closed ${P.name(c.prospect)}` : `${P.name(c.prospect)} closed`}${c.revenue ? ` for **${usd(c.revenue)}**` : ''}!${c.setter ? ` Set by ${P.tag(c.setter)}.` : ''}`);
   }
   if (lines.length) { const [a, b] = race(d); if (a?.s.cash > 0) lines.push(`🏁 ${P.name(a.p)} ${b && b.s.cash === a.s.cash ? 'is level for first' : `leads by ${usd(a.s.cash - (b?.s.cash || 0))}`} in the ${usd(M.PRIZE)} race.`); }
   for (const { p, list } of hit) if (!told.includes(p.name)) lines.push(`✅ ${P.tag(p.name)} hit **${list.length} of ${list.length} KPIs** today: ${list.map((x) => x.text).join(', ')}. 🔥`);
+  if (known) for (const [k, n] of Object.entries(levels)) if (n > 0 && n > (known[k] ?? 0)) lines.push(`🎉 ${P.tag(pay[k].name)} just hit **${usd(n * STEP)} in commission** this month!`);
   return { state: now, text: lines.join('\n'), users: [...P.users] };
 }
 
@@ -99,7 +119,9 @@ function board(d, was, ask) {
   const now = { base: 1, month: first, leader: top, day: due ? d.today : was.day || '' };
   const name = (x) => day(x, { month: 'long' }), left = C.span(d.today, C.addMonths(first, 1)) - 2, units = (x) => s(x.closes, 'unit');
   if (was.base && was.month !== first) { const from = C.addMonths(first, -1), [w] = race(d, from, C.addDays(first, -1)); if (w?.s.cash > 0) parts.push(`🏆 **${name(from)} winner:** ${P.tag(w.p)} with ${usd(w.s.cash)} collected. That’s the ${usd(M.PRIZE)}! Everyone starts from zero today.`); }
-  else if (was.base && top && top !== was.leader) parts.push(was.leader ? `🔥 ${P.tag(top)} just took **first place** from ${P.name(was.leader)}, with ${usd(list[0].s.cash)} this month.` : `🔥 ${P.tag(top)} takes the early lead in the ${usd(M.PRIZE)} race, with ${usd(list[0].s.cash)}.`);
+  // The leader's commission, when they have a commission %. Without one, their cash.
+  const rate = setters(d).find((p) => p.name === top)?.rate, worth = top && (rate ? `${usd(list[0].s.cash * rate / 100)} in commission` : usd(list[0].s.cash));
+  if (was.base && top && top !== was.leader) parts.push(was.leader ? `🔥 ${P.tag(top)} just took **first place** from ${P.name(was.leader)}, with ${worth} this month.` : `🔥 ${P.tag(top)} takes the early lead in the ${usd(M.PRIZE)} race, with ${worth}.`);
   if (ask || (was.base && due)) {
     const closers = sole(M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer', fixes(d, first, 'closer')), C.stats(d.sales, first, d.today).cash + Object.values(fixes(d, first, 'closer')).reduce((n, v) => n + v.cash, 0));
     parts.push([`🏆 **Setter leaderboard** · ${name(first)} · ${left ? `${s(left, 'day')} left` : 'last day'}`,

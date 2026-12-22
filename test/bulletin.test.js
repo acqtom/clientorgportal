@@ -82,3 +82,14 @@ test('leaderboard: touch-ups from the Scorecards page add on top of the calls', 
   const text = B.discordboard(d, {}, true).text; assert.match(text, /🥇 \*\*Lou\*\* · \$1,500 · 2 units/); assert.match(text, /🥈 \*\*Kim\*\* · \$800/);
   assert.equal(M.race(['Kim'], d.sales, '2026-12-01', T, require('../web/calc.js').stats, 'setter', { Kim: { cash: 50 } })[0].s.cash, 950);
 });
+
+test('wins: every $1,000 of commission this month, once each, quiet the first time', () => {
+  const team = [{ name: 'Ben', role: 'closer', rate: 10 }, { name: 'Kim', role: 'setter', rate: 10, discord: KIM }, { name: 'Lou', role: 'setter' }];
+  const cash = (n, more = []) => data([call('a', { payments: paid(n) }), ...more], { team });
+  const old = { base: 1, closed: [], day: T, hit: [] }; // a channel from before milestones: it only learns where people are
+  const s0 = B.discordwins(cash(15000), old); assert.equal(s0.text, ''); assert.deepEqual(s0.state.paid.at, { 'setter|Kim': 1, 'closer|Ben': 1 });
+  const r = B.discordwins(cash(42000), s0.state); assert.match(r.text, new RegExp(`<@${KIM}> just hit \\*\\*\\$4,000 in commission\\*\\* this month!`)); assert.match(r.text, /\*\*Ben\*\* just hit \*\*\$4,000 in commission/); assert.deepEqual(r.users, [KIM]);
+  assert.equal(B.discordwins(cash(42000), r.state).text, ''); assert.equal(B.discordwins(cash(39000), r.state).text, '', 'a refund doesn’t say it again');
+  const self = B.discordwins(cash(42000, [call('b', { setter: '', payments: paid(10000) })]), r.state); assert.match(self.text, /Ben\*\* just hit \*\*\$5,000.*\n?/); assert.doesNotMatch(self.text, /Kim/, 'self-set cash is the closer’s, at 15%');
+  const next = B.discordwins(data([call('c', { date: '2027-01-02', payments: paid(12000, '2027-01-02') })], { team, today: '2027-01-02' }), r.state); assert.match(next.text, new RegExp(`${KIM}> just hit \\*\\*\\$1,000`)); assert.doesNotMatch(next.text, /Lou/);
+});
