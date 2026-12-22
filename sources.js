@@ -84,7 +84,7 @@ const ghl = {
     if (!c.memo.gt) try { return await ask({ gte: from, lte: to }); } catch (e) { if (![400, 422].includes(e.code)) throw e; c.memo.gt = true; }
     return ask({ gt: from, lt: to });
   },
-  messages(c, from, to, cursor, contactId) { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder: 'asc', ...(contactId ? { contactId } : {}), ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
+  messages(c, from, to, cursor, contactId, sortOrder = 'asc') { return ghl.call(c.key, '/conversations/messages/export', { locationId: c.extra.location, channel: 'Call', startDate: from, endDate: to, limit: 100, sortBy: 'createdAt', sortOrder, ...(contactId ? { contactId } : {}), ...(cursor ? { cursor } : {}) }, null, '2021-04-15'); },
   async calendars(c) { return list(ghl, (await ghl.call(c.key, '/calendars/', { locationId: c.extra.location }, null, '2021-04-15')).calendars); },
   users(c) { return c.memo.users ??= ghl.call(c.key, '/users/', { locationId: c.extra.location }).then((r) => new Map(list(ghl, r.users).map((u) => [u.id, { name: str(u.name || `${u.firstName || ''} ${u.lastName || ''}`), email: low(u.email) }]))); },
   // GoHighLevel moved a call's length and result to meta.call. The old names are still read, for older messages.
@@ -133,7 +133,9 @@ const ghl = {
     const find = async (q) => { try { return (await ghl.call(c.key, '/contacts/search/duplicate', { locationId: c.extra.location, ...q })).contact?.id; } catch (e) { if ([400, 404, 422].includes(e.code)) return; throw e; } };
     const digits = call.phone.replace(/\D/g, ''), number = call.phone.trim().startsWith('+') ? '+' + digits : digits.length === 10 ? '+1' + digits : digits.length > 10 ? '+' + digits : '';
     const contact = c.known.get('claim:' + call.id)?.contact || (call.email && await find({ email: call.email })) || (number && await find({ number })); if (!contact) return { id: call.id, dials: [] };
-    const users = await ghl.users(c), end = Math.min(Date.now(), dayStart(addDays(call.date, 1))), got = list(ghl, (await ghl.messages(c, new Date(dayStart(addDays(call.date, -14))).toISOString(), new Date(end).toISOString(), '', contact)).messages);
+    // Newest first, page after page, so a dial just before the booking is found even when the account makes hundreds of calls.
+    const users = await ghl.users(c), end = Math.min(Date.now(), dayStart(addDays(call.date, 1))), from = new Date(dayStart(addDays(call.date, -14))).toISOString(), got = [];
+    for (let cursor = '', n = 0; n < 10; n++) { const r = await ghl.messages(c, from, new Date(end).toISOString(), cursor, contact, 'desc'), page = list(ghl, r.messages); got.push(...page.filter((x) => x.contactId === contact)); cursor = r.nextCursor; if (!cursor || !page.length || got.length >= 50) break; }
     return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ at: ms(x.dateAdded), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(ghl.status(x)) && ghl.secs(x) >= 30 })) };
   },
   async transcript(c, id) {

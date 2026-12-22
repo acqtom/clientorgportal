@@ -205,14 +205,15 @@ function credit(b) {
 // Calls nobody has claimed, so the CRM can be asked who has been dialling that person. A call that has begun is asked about once more, then left.
 const CLAIM = 14, PAST = 60; // days ahead, and days back
 const startOf = (c) => wall(`${c.date}T${c.time || '23:59'}:00`);
-const unclaimed = (b, today, after) => [...b.calls.values()].filter((c) => !c.setter && c.setBy !== 'hand' && c.id > after && (c.email || tel(c.phone)) && c.date >= C.addDays(today, -PAST) && c.date <= C.addDays(today, CLAIM) && !b.known.get('claim:' + c.id)?.done).sort((x, y) => (x.id < y.id ? -1 : 1));
+const CLAIMS = 2; // 2: the CRM's calls are read newest first, across pages. Calls checked the old way get one more look.
+const unclaimed = (b, today, after) => [...b.calls.values()].filter((c) => !c.setter && c.setBy !== 'hand' && c.id > after && (c.email || tel(c.phone)) && c.date >= C.addDays(today, -PAST) && c.date <= C.addDays(today, CLAIM) && !(b.known.get('claim:' + c.id)?.done && b.known.get('claim:' + c.id).v >= CLAIMS)).sort((x, y) => (x.id < y.id ? -1 : 1));
 // asked: [{ id, contact, dials }]. The last setter to dial before it was booked gets it, or else the first to dial after. Someone who got through comes before someone who didn't.
 function dialled(b, asked, now) {
   for (const { id, contact, dials } of asked) {
     const c = b.calls.get(id); if (!c) continue;
     const mine = dials.map((d) => ({ ...d, by: setterOf(b, d.user) })).filter((d) => d.by && d.at <= startOf(c)).sort((x, y) => y.at - x.at), before = mine.filter((d) => dayOf(d.at) <= c.bookedOn);
     claim(b, c, (before.find((d) => d.answered) || before[0] || mine.at(-1))?.by, 'dialled');
-    b.known.set('claim:' + id, { at: startOf(c), ...(contact ? { contact } : {}), ...(startOf(c) < now ? { done: true } : {}) });
+    b.known.set('claim:' + id, { at: startOf(c), v: CLAIMS, ...(contact ? { contact } : {}), ...(startOf(c) < now ? { done: true } : {}) });
   }
   for (const [k, v] of b.known) if (k.startsWith('claim:') && v.at < now - (PAST + 15) * 864e5) b.known.delete(k);
 }
