@@ -538,3 +538,10 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .note .auto{min-height:110px}
 .quad{grid-auto-rows:1fr}.quad label{display:flex;flex-direction:column}.quad .auto{flex:1;min-height:110px}
 .hud .x{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border-radius:8px;color:var(--mid)}.hud .x:hover{background:var(--soft);color:var(--ink)}.hud .x svg{width:15px;height:15px}
+
+/* Integrations → Edit: the CRM's users and who each is matched to */
+.crmusers .sub{margin:0 0 2px;font-weight:600;font-size:14px}.crmusers>.mute{margin:0 0 10px;font-size:13px}
+.crmusers table{width:100%;border-collapse:collapse;font-size:13.5px}.crmusers th{font-weight:500;color:var(--mid);font-size:12px;padding:0 8px 6px 0;text-align:left}
+.crmusers td{padding:9px 8px 9px 0;border-top:1px solid var(--line);vertical-align:top}.crmusers small{display:block;margin-top:2px;font-size:12px}.crmusers .dot{margin-right:6px}
+.crmusers{min-width:0}.crmusers table{table-layout:fixed}.crmusers th:nth-child(1){width:34%}.crmusers th:nth-child(3){width:100px;text-align:right}.crmusers td:nth-child(3){text-align:right}
+.crmusers td,.crmusers th{white-space:normal;overflow-wrap:anywhere}.crmusers .sub{color:var(--ink)}

@@ -126,7 +126,7 @@ const ghl = {
       cursor = r1.nextCursor; if (!cursor || !r1.messages.length) break;
     }
     await pool(dials.filter((d) => d.answered && d.secs >= CONVERSATION && !c.known.has('talk:' + d.id)), async (d) => { Object.assign(d, { who: await ghl.contact(c, d.lead) }); });
-    return { day: at.day, leads, dials, next: at.day < r.today ? through(r, at) : { step: 'claim', after: '' } };
+    return { day: at.day, leads, dials, staff: [...users.values()], next: at.day < r.today ? through(r, at) : { step: 'claim', after: '' } };
   },
   // Every time someone rang the person on this booked call, in the two weeks before it.
   async dialled(c, call) {
@@ -183,7 +183,7 @@ const close = {
       if (!got.has_more) break;
     }
     await pool(dials.filter((d) => d.answered && d.secs >= CONVERSATION && !c.known.has('talk:' + d.id)), async (d) => { const p = await close.lead(c, d.lead); d.who = { ...p, phone: d.phone || p.phone }; });
-    return { day: at.day, leads, dials, next: through(r, at) };
+    return { day: at.day, leads, dials, staff: [...users.values()], next: through(r, at) };
   },
   async transcript(c, id) {
     const r = await close.call(c.key, `/activity/call/${encodeURIComponent(id)}/`, { _fields: 'id,recording_transcript' });
@@ -220,7 +220,7 @@ const cloudtalk = {
       }
       if (!(got.pageCount > page)) break;
     }
-    return { dialer: { day: at.day, dials }, next: at.day < r.today ? { step: 'day', day: addDays(at.day, 1) } : null };
+    return { dialer: { day: at.day, dials, staff: [...users.values()] }, next: at.day < r.today ? { step: 'day', day: addDays(at.day, 1) } : null };
   },
 };
 

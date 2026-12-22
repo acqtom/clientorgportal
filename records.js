@@ -183,12 +183,15 @@ function dialerDay(b, { day, dials }) {
 }
 // Today's calls by who made them in the CRM, for the Integrations page, so a caller who isn't matched to the team shows up.
 // Only CRM user names and counts: no lead details.
-function callers(b, { day, leads, dials }) {
+function callers(b, { day, leads, dials, staff = [] }) {
   const out = dials.filter((d) => d.out), by = new Map();
   for (const d of out) { const k = str(d.user?.name) || str(d.user?.email); by.set(k, (by.get(k) || 0) + 1); }
   const people = [...by].map(([name, n]) => { const p = name && rep(b.team, { name, email: [...dials].find((d) => (str(d.user?.name) || str(d.user?.email)) === name)?.user?.email }); return [name, n, p?.name || '', p?.role || '']; }).sort((x, y) => y[1] - x[1]).slice(0, 12);
   const rung = new Set(out.map((d) => d.lead));
-  return { day, out: out.length, in: dials.length - out.length, people, leads: leads.length, rung: leads.filter((l) => rung.has(l.ref)).length };
+  // Every user in the CRM or dialler, who they're matched to on the Team page, and their calls today. Staff names and emails only.
+  const same = (u, d) => (u.email && d.user?.email ? u.email === low(d.user.email) : !!u.name && str(d.user?.name) === u.name);
+  const users = staff.filter((u) => u.name || u.email).slice(0, 60).map((u) => { const p = rep(b.team, u), mine = out.filter((d) => same(u, d)); return [u.name, u.email, p?.name || '', p?.role || '', mine.length, mine.filter((d) => d.answered).length]; }).sort((x, y) => y[4] - x[4] || (x[0] < y[0] ? -1 : 1));
+  return { day, out: out.length, in: dials.length - out.length, people, users, nobody: out.filter((d) => !str(d.user?.name) && !str(d.user?.email)).length, leads: leads.length, rung: leads.filter((l) => rung.has(l.ref)).length };
 }
 // A booked call belongs to the setter who last spoke to that person in the two weeks before it.
 function credit(b) {
