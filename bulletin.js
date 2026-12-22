@@ -39,6 +39,9 @@ function ops(d, was) {
   const P = people(d), lines = [], added = [], now = { base: 1, calls: recall(d, (c) => [c.date, c.time || '', c.outcome || '', c.setter || '']) }, claimed = [];
   if (!was.base) return { state: now };
   const todo = (c, text) => (c.setter ? `${P.tag(c.setter)}, ${text}` : `No setter on this one: ${text}`);
+  const lead = (c) => (c.setter ? ` This is ${P.tag(c.setter)}’s lead.` : '');
+  // After a booking: how far the setter is from today's booked-calls KPI, when they have one.
+  const kpi = (name) => { const p = setters(d).find((x) => x.name === name), k = p && progress(d, p).find((x) => x.k === 'booked'); return !k ? '' : k.hit ? ` ✅ That’s their booked KPI hit today (${k.n}/${k.goal}).` : ` ${s(k.goal - k.n, 'more booking')} to hit today’s KPI (${k.n}/${k.goal}).`; };
   // Booked again while their last call has only just begun: wait up to four hours to learn if it took place, so a moved call isn't called new.
   const clockNow = wall(`${d.today}T${String(d.hour).padStart(2, '0')}:${String(d.minute || 0).padStart(2, '0')}:00`);
   const unsure = (c) => d.calls.some((a) => { if (a.id === c.id || a.outcome || !a.date || !a.time || !person(a, c) || starts(a) >= starts(c)) return false; const at = wall(`${a.date}T${a.time}:00`); return at <= clockNow && clockNow < at + 4 * 36e5; });
@@ -54,7 +57,7 @@ function ops(d, was) {
         Closed: () => `💰 ${who} **closed**${rep}${c.revenue ? ` for ${usd(c.revenue)}` : ''}.${c.setter ? ` Set by ${P.name(c.setter)}.` : ''}`,
         'No-Show': () => `👻 ${who} **no-showed** ${when(c.date, c.time)}${rep}. ${todo(c, 'call them now to rebook.')}`,
         Cancelled: () => `🚫 ${who} **cancelled** ${when(c.date, c.time)}${rep}. ${todo(c, 'reach out and get a new time.')}`,
-        Rescheduled: () => (c.movedTo?.date ? `🔁 ${who} **moved** to ${when(c.movedTo.date, c.movedTo.time)}${rep}.` : `🔁 ${who} **wants a new time**${rep}. ${todo(c, 'get it on the calendar.')}`),
+        Rescheduled: () => (c.movedTo?.date ? `🔁 ${who} **rescheduled** to ${when(c.movedTo.date, c.movedTo.time)}${rep}.${lead(c)}` : `🔁 ${who} **wants a new time**${rep}. ${todo(c, 'get it on the calendar.')}`),
         '2nd Call': () => (after ? `📞 ${who} has a **2nd call** on ${when(after.date, after.time)}${rep}.` : `📞 ${who} wants a **2nd call**, with no time set. ${c.closer ? `${P.tag(c.closer)}, b` : 'B'}ook it before they go cold.`),
         'No Close': () => `➖ ${who} **didn’t close**${rep}.`,
         Disqualified: () => `⛔ ${who} was **disqualified**${rep}.`,
@@ -64,8 +67,8 @@ function ops(d, was) {
         const a = c.movedFrom && d.calls.find((x) => x.id === c.movedFrom);
         if (!c.movedFrom && unsure(c)) delete now.calls[c.id];
         else if (a?.outcome === 'No-Show') lines.push(`🔁 ${who} **rebooked** after a no-show: ${when(c.date, c.time)}${rep}.`);
-        else if (!c.movedFrom) added.push(`${c.type === 'second' ? '📞 **2nd call:**' : '📅 **New call:**'} ${who} · ${when(c.date, c.time)}${rep}${c.setter ? `, set by ${P.name(c.setter)}` : ', no setter yet'}`);
-      } else if (old[0] !== next[0] || old[1] !== next[1]) lines.push(`🔁 ${who} **moved** to ${when(c.date, c.time)}${rep}.`);
+        else if (!c.movedFrom) added.push(`${c.type === 'second' ? '📞' : '📅'} ${who} booked ${c.type === 'second' ? 'a **2nd call**' : 'a call'} for ${when(c.date, c.time)}${rep}. ${c.setter ? `Booked by ${P.tag(c.setter)}.${kpi(c.setter)}` : 'No setter yet.'}`);
+      } else if (old[0] !== next[0] || old[1] !== next[1]) lines.push(`🔁 ${who} **rescheduled** to ${when(c.date, c.time)}${rep}.${lead(c)}`);
     }
   }
   if (claimed.length > 6) { // the CRM can fill in a whole calendar at once

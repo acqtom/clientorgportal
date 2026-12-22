@@ -13,7 +13,7 @@ test('sales ops: says each change once, starting quiet', () => {
   const after = data([call('a', { outcome: 'No-Show' }), call('b', { outcome: 'Closed', revenue: 5000 }), call('c', { outcome: 'Cancelled', setter: '' }), call('d', { time: '17:30' }), call('old', { date: '2026-12-10', outcome: 'No-Show' }), call('e', { prospect: '@everyone [x](http://x) **' })]);
   const r = B.discordops(after, first.state), lines = r.text.split('\n');
   assert.equal(lines.length, 5, 'a result from ten days ago is not news'); assert.match(r.text, /Lead a\*\* \*\*no-showed\*\* Sun, Dec 20 at 3:00 PM ET with \*\*Ben\*\*\. <@123456789012345678>, call them now/);
-  assert.match(r.text, /closed\*\* with \*\*Ben\*\* for \$5,000/); assert.match(r.text, /No setter on this one/); assert.match(r.text, /moved\*\* to Sun, Dec 20 at 5:30 PM/); assert.ok(!/[^\\]@everyone/.test(r.text) && !r.text.includes('](http'));
+  assert.match(r.text, /closed\*\* with \*\*Ben\*\* for \$5,000/); assert.match(r.text, /No setter on this one/); assert.match(r.text, /rescheduled\*\* to Sun, Dec 20 at 5:30 PM ET with \*\*Ben\*\*\. This is <@\d+>’s lead\./); assert.match(r.text, /booked a call for Sun, Dec 20 at 3:00 PM ET with \*\*Ben\*\*\. Booked by <@\d+>\. ✅ That’s their booked KPI hit today/); assert.ok(!/[^\\]@everyone/.test(r.text) && !r.text.includes('](http'));
   assert.deepEqual(r.users, [KIM]); assert.equal(B.discordops(after, r.state).text, '');
   const many = data(Array.from({ length: 30 }, (_, i) => call('n' + i))); assert.match(B.discordops(many, base('discordops', data([]))).text, /^📅 \*\*30 new calls\*\*/);
 });
