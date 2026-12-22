@@ -51,16 +51,22 @@ const helpers = (query) => ({
   run: async (sql, ...a) => { await query(sql, a); },
 });
 
+// When every connection is taken, wait a moment and try again: they're given back within a second or two.
+const BUSY = /max clients reached|EMAXCONN|too many clients|remaining connection slots/i;
+async function full(go) { for (let i = 0; ; i++) { try { return await go(); } catch (e) { if (i >= 4 || !BUSY.test(e?.message || '')) throw e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } } }
 async function connect() {
   if (url) {
     const { Pool } = require('pg');
-    const pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 5000, connectionTimeoutMillis: 10000, ...(PLACE ? { options: `-c search_path=${PLACE}` } : {}) });
+    // Supabase lets 15 connections in at once. Each server copy gives its connections back a second after its last query,
+    // and Vercel waits for that before pausing it, so paused copies don't hold any.
+    const pool = new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 1000, connectionTimeoutMillis: 10000, ...(PLACE ? { options: `-c search_path=${PLACE}` } : {}) });
+    if (process.env.VERCEL) require('@vercel/functions').attachDatabasePool(pool);
     if (PLACE) pool.on('connect', (c) => { c.query(`SET search_path TO ${PLACE}`).catch(() => {}); }); // in case the connection drops the startup setting
     pool.on('error', (e) => console.error('Database connection dropped:', e.message));
     return {
-      ...helpers((sql, a) => pool.query(sql, a)),
+      ...helpers((sql, a) => full(() => pool.query(sql, a))),
       async transaction(fn) {
-        const c = await pool.connect(); let broken;
+        const c = await full(() => pool.connect()); let broken;
         try { await c.query('BEGIN'); const r = await fn(helpers((sql, a) => c.query(sql, a))); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch((x) => { broken = x; }); throw e; } finally { c.release(broken); }
       },
     };
@@ -74,7 +80,7 @@ async function connect() {
 }
 let opening, db;
 // A database that can't be reached or set up says why, in its own words: these carry no one's data.
-const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; if (e instanceof Stop) throw e; console.error(e); throw new Stop(503, `The database isn’t working: ${String(e.message || e).slice(0, 300)}`); }));
+const ready = () => (opening ??= connect().then(async (x) => { await x.transaction(async (q) => { for (const sql of SCHEMA) await q.run(sql); }); db = x; }).catch((e) => { opening = null; if (e instanceof Stop) throw e; console.error(e); throw new Stop(503, BUSY.test(e?.message || '') ? 'The database is busy right now. Try again in a minute.' : `The database isn’t working: ${String(e.message || e).slice(0, 300)}`); }));
 // The database used before Supabase, if it is still connected: its data can be copied in once (migrate.js).
 const oldUrl = own && (E.DATABASE_URL || E.POSTGRES_URL) ? E.DATABASE_URL || E.POSTGRES_URL : '';
 module.exports = { oldUrl, address, ready, one: (...a) => db.one(...a), all: (...a) => db.all(...a), run: (...a) => db.run(...a), transaction: (fn) => db.transaction(fn) };
