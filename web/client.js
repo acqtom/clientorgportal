@@ -39,7 +39,7 @@
   // ---------- per-client settings ----------
   const DEFAULT = {
     // The checklist on Today, in order: who does it, the step, and when.
-    steps: [['setter', 'Groupchat', 'On the call'], ['setter', 'Confirmation page', 'On the call'], ['closer', 'Closer vid', 'On the call'], ['setter', 'Resource #1', '3 h after'], ['setter', 'Resource #2', '7 PM day before'], ['closer', 'Morning asset', '9 AM call day'], ['closer', 'Prep text', '2 h before'], ['closer', 'Prep text + video', '20 min before'], ['call', 'Handoff', ''], ['call', 'Confirmed', '']],
+    steps: window.Steps.STEPS,
     countries: Object.keys(QUALIFIED),
     targets: {}, bands: {}, assets: {}, hub: {}, bnpl: '',
     questions: window.QUESTIONS,
@@ -49,9 +49,9 @@
     },
   };
   // A checklist edited before steps had an order is kept as it was: setter, closer, then call.
-  const cfg = (id) => { const own = db.settings[id], old = own?.checks; return { ...structuredClone(DEFAULT), ...(old ? { steps: ['setter', 'closer', 'call'].flatMap((w) => old[w].map((l) => [w, l, ''])) } : {}), ...own }; };
+  const cfg = (id) => { const own = db.settings[id]; return { ...structuredClone(DEFAULT), ...own, steps: structuredClone(window.Steps.stepsOf(own)) }; };
   // Steps that were renamed keep the ticks they had under the old name.
-  const RENAMED = { 'setter:Groupchat': 'setter:Groupchat made', 'closer:Prep text': 'closer:2hr before prep text', 'closer:Prep text + video': 'closer:20 min prep text + video' }, ticked = (c, k) => !!(c.checks?.[k] ?? c.checks?.[RENAMED[k]]);
+  const { ticked } = window.Steps;
   const setCfg = (id, change) => put('settings', { ...db.settings, [id]: { ...db.settings[id], ...change } });
 
   // ---------- add a client ----------

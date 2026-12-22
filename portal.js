@@ -200,7 +200,7 @@ const prepare = () => (setup ??= (async () => {
 })().catch((e) => { setup = null; throw e; }));
 
 const PUBLIC = { '/track.js': 'track.js', '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png' };
-const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles', 'dna'].map((n) => [`/${n}.js`, `${n}.js`])) };
+const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'steps', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles', 'dna'].map((n) => [`/${n}.js`, `${n}.js`])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const read = (req, max) => new Promise((done, fail) => {
   const parts = []; let size = 0;

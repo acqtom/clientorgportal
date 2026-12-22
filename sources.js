@@ -333,6 +333,18 @@ const target = (extra) => need(!extra.target || (Number(extra.target) >= 1 && Nu
 // Turns bulletin.js's text into Slack's: one star for bold, no backslashes, and tags only for the people listed.
 const HTML = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 const slackText = (text, users) => text.replace(/<@(\w+)>|\\(.)|\*\*|[&<>]/g, (all, id, kept) => (id ? (users.includes(id) ? all : '') : kept ? (/[*~`]/.test(kept) ? '' : HTML[kept] || kept) : all === '**' ? '*' : HTML[all]));
+// ---------- handoff posts ----------
+// h: { name, closer, closerId (Discord), closerSlack, setter, phone, when, checks: [[label, done]], money, heat, setOn, answers: [[question, answer]] }
+const ICONS = [[/pain|problem|struggl/i, '😣'], [/goal|desire/i, '🎯'], [/why now|urgen/i, '⏰'], [/red flag|objection|concern/i, '🚩'], [/income|money|invest|budget/i, '💰'], [/situation|background/i, '🧭'], [/tried/i, '🔁'], [/decision|partner|spouse/i, '👥'], [/book|find us|found us/i, '📌'], [/note|else|anything/i, '📝']];
+const CHECKS = [[/asset|resource|vid/i, '🎬'], [/page/i, '📄'], [/confirm/i, '🗓️'], [/hype|excite/i, '🚀'], [/calendar|event|invite/i, '📆'], [/group|gc\b|chat/i, '💬']];
+const iconOf = (list, text, or) => (list.find(([re]) => re.test(text)) || [0, or])[1], fires = (n) => '🔥'.repeat(Math.max(1, Math.ceil(n / 2))), cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function readiness(h) {
+  const open = h.checks.filter(([, on]) => !on).length;
+  if (!h.checks.length) return null;
+  return open ? { ready: false, head: '⚠️ Not ready yet', sub: `${open} of ${h.checks.length} pre-call ${h.checks.length === 1 ? 'check is' : 'checks are'} still open.` } : { ready: true, head: '✅ Ready to close', sub: 'All pre-call checks passed — green light.' };
+}
+const whoLine = (h, b) => [h.phone && `📞 ${b(h.phone)}`, `🤝 ${h.setter ? `Set by ${b(h.setter)}` : 'Self-set'}`].filter(Boolean).join('  ·  ');
+
 // Only the real Slack and Discord addresses are accepted, so a saved webhook can't point the server anywhere else.
 const slack = {
   name: 'Slack', push: true, keyName: 'webhook',
@@ -340,6 +352,14 @@ const slack = {
   async check(key, extra, client) { target(extra); await send(this, this.url(key), { text: slackText(hello(client, this.about), []) }); return {}; },
   say(key, text, users = []) { return send(this, this.url(key), { text: slackText(text, users) }); },
   post(key, title, text) { const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); return send(this, this.url(key), { text: `*${safe(title)}*\n${safe(text)}` }); },
+  handoff(key, h) {
+    const safe = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[*_~`]/g, ''), b = (s) => `*${safe(s)}*`, r = readiness(h);
+    const scores = [h.money && `💰 Money read ${b(h.money)}`, h.heat && `🔥 Heat ${b(h.heat + '/10')} ${fires(h.heat)}`, h.setOn && `📡 Set on 📞 ${safe(h.setOn)}`].filter(Boolean).join('  ·  ');
+    const tag = /^[UW][A-Z0-9]{6,20}$/.test(h.closerSlack || '') ? `<@${h.closerSlack}> ` : '';
+    const text = [`${tag}🔥 *New setter handoff — ${safe(h.name)}*`, r && `\n*${r.head}*\n${r.sub}`, '', whoLine(h, b), scores, h.checks.length && h.checks.map(([l, on]) => `${on ? '✅' : '❌'} ${safe(l)}`).join('   '), `📅 *Call:* ${safe(h.when)}${h.closer ? ` with ${safe(h.closer)}` : ''}`,
+      ...h.answers.map(([q, a]) => `\n*${iconOf(ICONS, q, '💬')} ${safe(q)}*\n${safe(cut(a, 1500))}`)].filter((x) => x || x === '').join('\n');
+    return send(this, this.url(key), { text });
+  },
 };
 const discord = {
   name: 'Discord', push: true, keyName: 'webhook',
@@ -349,6 +369,19 @@ const discord = {
     await send(this, this.url(key), { content: hello(client, this.about).slice(0, 1900), allowed_mentions: { parse: [] } }); return {};
   },
   post(key, title, text) { return this.say(key, `**${title}**\n${text}`); },
+  // One embed, like a card: whether the call is ready, the scores and checks side by side, then what the closer needs to read.
+  handoff(key, h) {
+    const md = (s) => String(s).replace(/([*_~`|\\])/g, '\\$1').replace(/^(#{1,3} |> |-# )/gm, '\\$1'), b = (s) => `**${md(s)}**`, r = readiness(h), field = (name, value, inline = true) => ({ name: cut(name, 256), value: cut(value || '—', 1024), inline });
+    const fields = [h.money && field('💰 Money Read', String(h.money)), h.heat && field('🔥 Heat Score', `${h.heat}/10 ${fires(h.heat)}`), h.setOn && field('📡 Set On', `📞 ${md(h.setOn)}`),
+      field('📅 Call', md(h.when) + (h.closer ? ` with ${md(h.closer)}` : '')), ...h.checks.map(([l, on]) => field(`${iconOf(CHECKS, l, '☑️')} ${l}`, on ? '✅ Yes' : '❌ No'))].filter(Boolean);
+    let room = 5200 - fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
+    for (const [q, a] of h.answers) { if (fields.length >= 25 || room < 120) break; const f = field(`${iconOf(ICONS, q, '💬')} ${q}`, md(cut(a, Math.min(1000, room - q.length - 10))), false); room -= f.name.length + f.value.length; fields.push(f); }
+    const tag = /^\d{15,25}$/.test(h.closerId || '') ? h.closerId : '';
+    return send(this, this.url(key), {
+      content: `${tag ? `<@${tag}> ` : h.closer ? `${b(h.closer)} ` : ''}🔥 New setter handoff — ${b(h.name)}`.slice(0, 1900), allowed_mentions: { parse: [], ...(tag ? { users: [tag] } : {}) },
+      embeds: [{ color: !r ? 0x4a6cf0 : r.ready ? 0x34c759 : 0xff9f0a, title: cut(`🔥 ${h.name}`, 256), description: cut([r && `## ${r.head}\n${r.sub}\n`, whoLine(h, b)].filter(Boolean).join('\n'), 1000), fields }],
+    });
+  },
   async say(key, text, users = []) { // Discord takes 2,000 characters at a time. Only the people listed can be tagged, whatever the text says.
     let part = ''; const parts = [];
     for (const line of text.split('\n').flatMap((l) => l.match(/.{1,1800}/gs) || [''])) { if (part.length + line.length > 1900) { parts.push(part); part = line; } else part += (part && '\n') + line; }

@@ -93,16 +93,16 @@ async function handNext(c, s, ctx, at) {
       if (b.known.get('hand:' + call.id)?.talk === ref) break; // read already, with nothing to say
       const transcript = await s.transcript(ctx, ref.slice(5)); if (transcript.length < ENOUGH) continue;
       const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
-      const answers = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
-      return { hand: { call: call.id, talk: ref, answers }, next: { ...at, after: call.id } };
+      const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
+      return { hand: { call: call.id, talk: ref, answers: read?.answers, money: read?.money, heat: read?.heat }, next: { ...at, after: call.id } };
     }
   }
   return { next: null };
 }
 const QUESTIONS = require('./web/questions.js');
-async function saveHandoff(q, c, { call: id, talk, answers }) {
+async function saveHandoff(q, c, { call: id, talk, answers, money, heat }) {
   const b = await records.open(q, c.offer, c.service), call = b.calls.get(id); b.known.set('hand:' + id, { talk });
-  if (call && !call.handoff && answers && Object.keys(answers).length) { call.handoff = { answers, sent: false, auto: true }; b.touch('calls', id); }
+  if (call && !call.handoff && answers && Object.keys(answers).length) { call.handoff = { answers, ...(money ? { money } : {}), ...(heat ? { heat } : {}), sent: false, auto: true }; b.touch('calls', id); }
   return b.save();
 }
 
@@ -168,15 +168,26 @@ const mark = (id, fn) => transaction(async (q) => {
   const row = await q.one("SELECT value FROM items WHERE kind='calls' AND id=$1", id), call = row && JSON.parse(row.value); if (!call?.handoff || !fn(call)) return null;
   await q.run("UPDATE items SET value=$1 WHERE kind='calls' AND id=$2", JSON.stringify(call), id); await q.run('UPDATE meta SET v=v+1'); return call;
 });
+// Everything a handoff post shows: the steps the setter does on the call itself (later ones can't be done yet), the closer to tag, the scores and the answers.
+const shortDay = (d) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+async function handoffPost(offer, call) {
+  const client = await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer), team = client ? JSON.parse(client.value).team || [] : [];
+  const saved = Object.fromEntries((await all("SELECT id, value FROM items WHERE kind='settings' AND id=ANY($1::text[])", [`${offer}|steps`, `${offer}|checks`])).map((r) => [r.id.slice(offer.length + 1), JSON.parse(r.value)]));
+  const closer = call.closer && team.find((p) => p.name === call.closer);
+  const checks = STEPS.stepsOf(saved).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
+  return { name: call.prospect || 'New lead', closer: call.closer, closerId: closer?.discord || '', closerSlack: closer?.slack || '', setter: call.setter, phone: call.phone, when: `${shortDay(call.date)}${call.time ? ' · ' + clock(call.time) + ' ET' : ''}`,
+    checks, money: call.handoff.money || 0, heat: call.handoff.heat || 0, setOn: call.handoff.auto ? 'Phone' : '', answers: Object.entries(call.handoff.answers) };
+}
+const STEPS = require('./web/steps.js');
 // Marks the handoff sent before posting, so two updates at once can't post it twice.
 async function post(offer, id, again = false) {
   const to = await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('slack','discord') ORDER BY service", offer); if (!to.length) return [];
   const call = await mark(id, (c) => { if (c.offer !== offer || (c.handoff.sent && !again)) return false; c.handoff.sent = true; return true; }); if (!call) return [];
-  const about = [`${longDay(call.date)}${call.time ? ' at ' + clock(call.time) + ' ET' : ''}${call.closer ? ' with ' + call.closer : ''}`, call.setter && `Set by ${call.setter}`, call.phone, call.email].filter(Boolean), text = [...about, ...Object.entries(call.handoff.answers).map(([q, a]) => `\n${q}\n${a}`)].join('\n');
+  const h = await handoffPost(offer, call);
   const sent = []; let problem;
   for (const c of to) {
     const s = SERVICES[c.service];
-    try { await s.post(unlock(c.key, `${offer}|${c.service}`), `Handoff: ${call.prospect}`, text); sent.push(s.name); await run("UPDATE connections SET error='' WHERE id=$1 AND error<>''", c.id); } catch (e) { if (!(e instanceof Stop)) console.error(e); problem = e instanceof Stop ? e : new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); await run('UPDATE connections SET error=$1 WHERE id=$2', problem.message, c.id); }
+    try { await s.handoff(unlock(c.key, `${offer}|${c.service}`), h); sent.push(s.name); await run("UPDATE connections SET error='' WHERE id=$1 AND error<>''", c.id); } catch (e) { if (!(e instanceof Stop)) console.error(e); problem = e instanceof Stop ? e : new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); await run('UPDATE connections SET error=$1 WHERE id=$2', problem.message, c.id); }
   }
   if (!sent.length) { await mark(id, (c) => { c.handoff.sent = false; return true; }); throw problem; }
   return sent;
