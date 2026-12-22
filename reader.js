@@ -1,6 +1,6 @@
 // Claude reads call transcripts: how a sales call ended, and what a setter's call tells the closer.
 const { Stop } = require('./stop.js');
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'claude-haiku-5-5'; // the cheapest model: plenty for logging calls and filling forms
 
 const open = (key) => {
   const { Anthropic } = require('@anthropic-ai/sdk'); // loaded only when needed, so other requests start faster
@@ -19,11 +19,11 @@ function explain(e) {
 }
 async function check(key) { try { await open(key).models.retrieve(MODEL); } catch (e) { throw explain(e); } }
 
-async function ask(key, system, content, properties, effort = 'medium') {
+async function ask(key, system, content, properties, effort = 'low') { // low: less thinking, so fewer tokens paid for
   let r;
   try {
-    r = await open(key).beta.messages.create({
-      model: MODEL, max_tokens: 16000, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    r = await open(key).messages.create({
+      model: MODEL, max_tokens: 8000,
       system, messages: [{ role: 'user', content }],
       output_config: { effort, format: { type: 'json_schema', schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } } },
     });
