@@ -133,7 +133,7 @@ function unpick(b, refs) {
 const shown = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(t);
 const FIVE = 5 * 6e4, TALK = 2 * 60, WEEKS = 21 * 864e5;
 // Returns the day's numbers as [kind, id, n].
-function crmDay(b, { day, leads, dials }, link) {
+function crmDay(b, { day, leads, dials }, link, dialer) { // dialer: CloudTalk counts the dials instead
   const setters = b.team.filter((p) => p.role === 'setter'), who = (u) => setterOf(b, u), only = setters.length === 1 ? setters[0].name : '', out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at);
   for (const l of leads) {
     const ref = 'lead:' + l.ref, last = b.known.get(ref), now = { name: l.name || 'No name', email: l.email, phone: l.phone };
@@ -162,7 +162,23 @@ function crmDay(b, { day, leads, dials }, link) {
   }
   for (const l of leads) { const first = out.find((d) => d.lead === l.ref && d.at >= l.at), p = (first && who(first.user)) || who(l.owner) || only; add(p, 'leads'); if (first && first.at - l.at <= FIVE) add(p, 'fast'); }
   for (const c of b.calls.values()) if (c.bookedOn === day && !c.movedFrom && setters.some((p) => p.name === c.setter)) add(c.setter, 'bookings');
-  return setters.flatMap(({ name }) => ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'].map((k) => ['entries', `${b.offer}|${name}|${day}|${k}`, n.get(`${name}|${k}`) || 0]));
+  return setters.flatMap(({ name }) => ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'].filter((k) => !dialer || !DIALS.includes(k)).map((k) => ['entries', `${b.offer}|${name}|${day}|${k}`, n.get(`${name}|${k}`) || 0]));
+}
+// A dialler's day (CloudTalk): each setter's dials, connections and conversations, matched to the team by the dialler's user.
+// Leads are ticked off as called by phone number, since the dialler doesn't know the CRM's ids.
+const DIALS = ['newDials', 'outDials', 'answered', 'conversations'], tail = (p) => String(p || '').replace(/\D/g, '').slice(-9);
+function dialerDay(b, { day, dials }) {
+  const setters = b.team.filter((p) => p.role === 'setter'), out = dials.filter((d) => d.out).sort((x, y) => x.at - y.at), byPhone = new Map();
+  for (const x of b.leads.values()) if (tail(x.phone).length >= 7) byPhone.set(tail(x.phone), x);
+  for (const d of out) { const x = tail(d.phone).length >= 7 && byPhone.get(tail(d.phone)); if (x && !x.called) { x.called = true; b.touch('leads', x.id); } }
+  const n = new Map(), add = (p, k) => n.set(`${p}|${k}`, (n.get(`${p}|${k}`) || 0) + 1), reached = new Set(), talked = new Set();
+  for (const d of out) {
+    const p = setterOf(b, d.user); if (!p) continue; const lead = byPhone.get(tail(d.phone)), who = tail(d.phone) || d.id;
+    add(p, lead?.when && dayOf(lead.when) === day ? 'newDials' : 'outDials');
+    if (d.answered && !reached.has(p + who)) { reached.add(p + who); add(p, 'answered'); }
+    if (d.answered && d.secs >= TALK && !talked.has(p + who)) { talked.add(p + who); add(p, 'conversations'); }
+  }
+  return setters.flatMap(({ name }) => DIALS.map((k) => ['entries', `${b.offer}|${name}|${day}|${k}`, n.get(`${name}|${k}`) || 0]));
 }
 // Today's calls by who made them in the CRM, for the Integrations page, so a caller who isn't matched to the team shows up.
 // Only CRM user names and counts: no lead details.
@@ -199,9 +215,10 @@ function dialled(b, asked, now) {
 // Daily numbers follow the same rule as fields. Zeros are saved only to correct an earlier number.
 async function numbers(q, offer, service, list) {
   const want = list.filter((x) => Number.isFinite(x[2])); if (!want.length) return false;
-  const ids = want.map(([k, id]) => `n:${k}|${id}`), last = new Map((await q.all('SELECT ref, value FROM synced WHERE offer=$1 AND service=$2 AND ref=ANY($3::text[])', offer, service, ids)).map((r) => [r.ref, JSON.parse(r.value)]));
+  const ids = want.map(([k, id]) => `n:${k}|${id}`), sent = await q.all('SELECT service, ref, value FROM synced WHERE offer=$1 AND ref=ANY($2::text[])', offer, ids), last = new Map(sent.filter((r) => r.service === service).map((r) => [r.ref, JSON.parse(r.value)]));
+  const auto = (ref, v) => sent.some((r) => r.ref === ref && JSON.parse(r.value) === v); // written by some connection, not typed by hand
   const now = new Map((await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND kind IN ('entries','funnel') AND id=ANY($2::text[])", offer, want.map((x) => x[1]))).map((r) => [`n:${r.kind}|${r.id}`, JSON.parse(r.value)]));
-  const news = want.map(([kind, id, n], i) => [kind, id, n, ids[i]]).filter(([, , n, ref]) => n !== last.get(ref) && (n || last.has(ref))), set = news.filter(([, , , ref]) => !now.has(ref) || now.get(ref) === last.get(ref));
+  const news = want.map(([kind, id, n], i) => [kind, id, n, ids[i]]).filter(([, , n, ref]) => n !== last.get(ref) && (n || last.has(ref))), set = news.filter(([, , , ref]) => !now.has(ref) || auto(ref, now.get(ref)));
   if (set.length) await q.run('INSERT INTO items(kind, id, offer, value) SELECT kind, id, $1, value FROM unnest($2::text[], $3::text[], $4::text[]) AS t(kind, id, value) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value', offer, set.map((x) => x[0]), set.map((x) => x[1]), set.map((x) => String(x[2])));
   await remember(q, offer, service, news.map(([, , n, ref]) => [ref, n]));
   return set.length > 0;
@@ -279,4 +296,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { callers, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { callers, dialerDay, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };

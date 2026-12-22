@@ -191,6 +191,39 @@ const close = {
   },
 };
 
+// CloudTalk: the dialler. Each day's calls for every agent, so dials and connections count even when they never reach the CRM.
+// The key is the Access Key ID and Secret joined by a colon. Times come back in UTC, and CloudTalk allows 60 requests a minute per company.
+const utc = (v) => (v && !/(Z|[+-]\d\d:?\d\d)$/.test(v) ? String(v).replace(' ', 'T') + 'Z' : v);
+const cloudtalk = {
+  name: 'CloudTalk', keyName: 'Access Key ID', access: 'An admin has to make the key, and the account needs the Essential plan or higher.', pair: true,
+  call: (key, path, q) => get(cloudtalk, `${base('CLOUDTALK', 'https://my.cloudtalk.io')}/api${path}?${new URLSearchParams(q)}`, { Authorization: 'Basic ' + Buffer.from(key).toString('base64'), 'User-Agent': 'paidcoaching-portal' }),
+  agent: (a = {}) => ({ name: str(a.fullname || a.name || [a.firstname, a.lastname].filter(Boolean).join(' ')), email: low(a.email) }),
+  users(c) {
+    return c.memo.users ??= (async () => {
+      const m = new Map();
+      for (let page = 1; page <= 10; page++) { const r = (await cloudtalk.call(c.key, '/agents/index.json', { limit: 1000, page })).responseData || {}; for (const x of list(cloudtalk, r.data || [])) { const a = x.Agent || x; m.set(String(a.id), cloudtalk.agent(a)); } if (!(r.pageCount > page)) break; }
+      return m;
+    })();
+  },
+  async check(key) {
+    need(/^[\x21-\x39\x3b-\x7e]+:[\x21-\x39\x3b-\x7e]+$/.test(key), 'Paste both the Access Key ID and the Access Key Secret.');
+    const n = (await cloudtalk.users({ key, memo: {} })).size; return { label: `${n} ${n === 1 ? 'agent' : 'agents'}` };
+  },
+  first: (r) => ({ step: 'day', day: r.from }),
+  async page(c, at, r) {
+    const users = await cloudtalk.users(c), dials = [], fmt = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
+    for (let page = 1; page <= 20; page++) {
+      const got = (await cloudtalk.call(c.key, '/calls/index.json', { date_from: fmt(dayStart(at.day)), date_to: fmt(dayStart(addDays(at.day, 1)) - 1000), limit: 1000, page })).responseData || {};
+      for (const x of list(cloudtalk, got.data || [])) {
+        const d = x.Cdr || {}, t = ms(utc(d.started_at)), secs = Number(d.talking_time ?? d.billsec) || 0; if (!t || dayOf(t) !== at.day || d.type === 'internal') continue;
+        dials.push({ id: String(d.id), at: t, out: d.type === 'outgoing', secs, answered: (!!d.answered_at || secs > 0) && secs >= 30, user: users.get(String(d.user_id ?? x.Agent?.id)) || cloudtalk.agent(x.Agent), phone: str(d.public_external) });
+      }
+      if (!(got.pageCount > page)) break;
+    }
+    return { dialer: { day: at.day, dials }, next: at.day < r.today ? { step: 'day', day: addDays(at.day, 1) } : null };
+  },
+};
+
 // Fathom limits how many requests a key can make each minute, so they go out one at a time with a pause between.
 let fathomNext = 0;
 async function fathomTurn() {
@@ -395,4 +428,4 @@ const channels = Object.fromEntries(Object.entries({ discord, slack }).flatMap((
 const discordalerts = { ...discord, name: 'Discord #org-notis', shared: true, async check(key) { await send(this, this.url(key), { content: 'Problems with the paidcoaching.com portal will be posted here: a broken connection, a refused key or a plan that has run out.', allowed_mentions: { parse: [] } }); return {}; } };
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { PRIVATE, calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, discordalerts, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { PRIVATE, calendly, ghl, close, cloudtalk, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, discordalerts, claude, CALENDARS: ['calendly', 'ghl', 'close'] };

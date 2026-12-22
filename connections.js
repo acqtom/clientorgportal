@@ -49,10 +49,12 @@ async function saveFound(q, c, found, calendar) {
   const b = await records.open(q, c.offer, c.service); let changed = false;
   if (found.meetings) records.meetings(b, found.meetings);
   if (found.unpicked) records.unpick(b, found.unpicked);
-  const nums = found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id)) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
-  if (found.day && found.day === dayOf(Date.now())) { // what today's read saw, for the king admin on Integrations
+  const dialer = found.day && !!await q.one("SELECT 1 FROM connections WHERE offer=$1 AND service='cloudtalk'", c.offer);
+  const nums = found.dialer ? records.dialerDay(b, found.dialer) : found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id), dialer) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
+  const day = found.day || found.dialer?.day;
+  if (day && day === dayOf(Date.now())) { // what today's read saw, for the king admin on Integrations
     const row = await q.one('SELECT extra FROM connections WHERE offer=$1 AND service=$2', c.offer, c.service);
-    if (row) await q.run('UPDATE connections SET extra=$1 WHERE offer=$2 AND service=$3', JSON.stringify({ ...JSON.parse(row.extra), calls: records.callers(b, found) }), c.offer, c.service);
+    if (row) await q.run('UPDATE connections SET extra=$1 WHERE offer=$2 AND service=$3', JSON.stringify({ ...JSON.parse(row.extra), calls: records.callers(b, found.dialer ? { leads: [], ...found.dialer } : found) }), c.offer, c.service);
   }
   if (found.recordings) records.recordings(b, found.recordings);
   if (found.claims) records.dialled(b, found.claims, Date.now());
@@ -286,7 +288,7 @@ const FIELDS = ['location', 'account', 'form', 'video', 'confirm', 'only', 'targ
 // Copying can bring along line breaks, invisible characters or the word Bearer. No key has any of those in it.
 const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/^Bearer\s+/i, '').replace(/[\s\u200b-\u200f\u2060\ufeff]/g, '') : '');
 async function connect(b) {
-  const s = service(b.service), key = tidy(b.key), offer = s.shared ? SHARED : String(b.offer);
+  const s = service(b.service); let key = tidy(b.key); const offer = s.shared ? SHARED : String(b.offer);
   need(secret(), NOT_SET, 503);
   const word = `${s.name} ${s.keyName || 'API key'}`;
   need(key, `Paste the ${word}.`);
@@ -294,6 +296,7 @@ async function connect(b) {
   need(key.length >= 8, `That ${word} is too short. Copy the whole thing.`);
   need(key.length <= 8000, `That is too long to be a ${word}. Copy only the key.`);
   const typed = Object.fromEntries(FIELDS.map((k) => [k, str(b.extra?.[k])]).filter((x) => x[1])); let extra = typed;
+  if (s.pair) { const second = tidy(b.extra?.secret); need(second, `Paste the ${s.name} Access Key Secret too.`); key = `${key}:${second}`; } // two halves, encrypted together
   const client = s.shared ? null : await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); need(s.shared || client, 'That client has been deleted.', 409);
   if (isPay(b.service)) { // a key that can't read payments is refused here, before anything is saved
     s.check(key); await s.page(key, START, 0); if (!s.everything) await s.page(key, { step: 'refunds', cursor: '' }, 0);
