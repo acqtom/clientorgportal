@@ -45,15 +45,19 @@
       ${before?.s.cash ? `<p class="mute gapt">${name(C.addMonths(first, -1))} winner: <b>${esc(before.p)}</b> with ${usdShort(before.s.cash)}</p>` : ''}</section>`;
   }
   // One closer has nobody to race, so they see their commission for the calendar month, whatever dates are picked.
-  // All the cash is theirs, including payments that match no booked call.
+  // Calls a setter booked earn their commission % (10%). Calls they set themselves (no setter on the call, or themselves) earn 15%.
+  // All the cash is theirs, and payments that match no booked call count at the setter rate.
+  const SELF_RATE = 15;
   function closerMonth(o, p) {
     const t = today(), first = t.slice(0, 8) + '01', left = C.span(t, C.addMonths(first, 1)) - 2, name = (d) => day(d, { month: 'long' }), all = callsFor(o.id), mine = all.filter((c) => c.closer === p.name), money = (n) => usdShort(Math.round(n));
-    const s = C.stats(mine, first, t), cash = C.stats(all, first, t).cash, before = C.stats(all, C.addMonths(first, -1), C.addDays(first, -1)).cash, other = cash - s.cash, share = (n) => (p.rate ? money(n * p.rate / 100) : '—');
+    const self = mine.filter((c) => !c.setter || c.setter === c.closer), rate = p.rate || 0;
+    const month = (from, to) => { const cash = C.stats(all, from, to).cash, own = C.stats(self, from, to).cash; return { cash, own, set: cash - own, pay: (cash - own) * rate / 100 + own * SELF_RATE / 100 }; };
+    const s = C.stats(mine, first, t), m = month(first, t), before = month(C.addMonths(first, -1), C.addDays(first, -1)), other = m.cash - s.cash, show = (n) => (rate ? money(n) : '—');
     const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
     return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
-      <div class="month"><b class="num">${share(cash)}</b><span class="mute">${p.rate ? `${p.rate}% of ${usdShort(cash)} collected` : document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span></div>
-      <div class="tally duo">${tile('Cash collected', usdShort(cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile('On pace for', share(cash / +t.slice(8) * C.daysInMonth(t)), 'Commission by the end of the month at this rate')}${tile(`${name(C.addMonths(first, -1))} commission`, share(before), 'Their commission for all of last month')}</div>
-      ${other >= 1 ? `<p class="mute gapt">This includes ${money(other)} from people who don’t match one of their booked calls.</p>` : ''}</section>`;
+      <div class="month"><b class="num">${show(m.pay)}</b><span class="mute">${rate ? `on ${usdShort(m.cash)} collected` : document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span></div>
+      <div class="tally duo">${tile('Cash collected', usdShort(m.cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(m.set)}`, show(m.set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(m.own)}`, show(m.own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}${tile('On pace for', show(m.pay / +t.slice(8) * C.daysInMonth(t)), 'Commission by the end of the month at this rate')}${tile(`${name(C.addMonths(first, -1))} commission`, show(before.pay), 'Their commission for all of last month')}</div>
+      <p class="mute gapt">${rate}% on calls a setter booked, ${SELF_RATE}% on calls they set themselves.${other >= 1 ? ` ${money(other)} is from people who don’t match one of their booked calls, so it counts at ${rate}%.` : ''}</p></section>`;
   }
   let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {

@@ -82,7 +82,7 @@
     const o = clientOf(offerId), old = db.calls.find((x) => x.id === id), adding = preset.adding;
     const c = old || { date: preset.date || today(), time: '', type: 'first', closer: names(o, 'closer')[0] || '', setter: names(o, 'setter')[0] || '', funnel: 'VSL', prospect: '', email: '', phone: '', outcome: null, plan: 'full', revenue: 0, payments: [] };
     const atCall = c.payments.find((p) => p.atCall), auto = ready(offerId);
-    const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">Nobody</option>${options(list, c[role])}`; };
+    const who = (role) => { const list = names(o, role); if (c[role] && !list.includes(c[role])) list.push(c[role]); return `<option value="">${role === 'setter' ? 'Nobody: the closer self-set it' : 'Nobody'}</option>${options(list, c[role])}`; };
     const pick = (list, v) => list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
     const tape = safeUrl(c.recording || '');
     openDialog(adding ? 'Add a call' : old ? (old.outcome ? 'Edit call' : `Log call with ${old.prospect}`) : 'Log a call', `${c.auto || tape ? `<p class="mute wide">${c.auto ? `${c.auto === 'Missed' ? 'Marked as a no-show automatically.' : 'Logged automatically from the recording.'} ${esc(c.summary || '')} Saving marks it as checked. ` : ''}${tape ? `<a class="blue" href="${esc(tape)}" target="_blank" rel="noopener">Open the recording</a>` : ''}</p>` : ''}
