@@ -193,7 +193,10 @@
   ACT.day = (d) => { dayShown = +d.n ? C.addDays(dayShown || today(), +d.n) : null; if (dayShown === today()) dayShown = null; render(); };
   CHANGE.person = (v) => { person = v; render(); };
   CHANGE.owner = (v, d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, setter: v, setBy: 'hand' }); render(); };
-  ACT.tick = (d) => { const c = db.calls.find((x) => x.id === d.id); saveCall({ ...c, checks: { ...c.checks, [d.k]: !ticked(c, d.k) } }); render(); };
+  ACT.tick = (d) => {
+    const c = db.calls.find((x) => x.id === d.id), on = !ticked(c, d.k), checks = { ...c.checks, [d.k]: on }, done = on && /^call:hand ?off$/i.test(d.k) && window.Steps.afterHandoff({ ...c, checks }, cfg(c.offer).steps);
+    saveCall({ ...c, checks: done || checks }); render();
+  };
   ACT.endday = (d) => { put('ended', { ...db.ended, [d.k]: !db.ended[d.k] }); render(); };
   ACT.editchecks = (d) => {
     const text = cfg(d.offer).steps.map(([w, l, when]) => [w[0].toUpperCase() + w.slice(1), l, when].filter(Boolean).join(' | ')).join('\n');
@@ -442,7 +445,7 @@ Read it all before you're considered onboarded.
   ACT.sendhand = async (d, el) => {
     const c = db.calls.find((x) => x.id === d.id);
     await copy([`Handoff: ${c.prospect}`, `${day(c.date, longDay)}${c.time ? ' at ' + clock(c.time) : ''}${c.closer ? ' with ' + c.closer : ''}`, c.phone, c.email, '', ...Object.entries(c.handoff.answers).map(([q, a]) => `${q}\n${a}\n`)].filter((x) => x != null).join('\n'), el);
-    saveCall({ ...c, handoff: { ...c.handoff, sent: true } }); render();
+    saveCall({ ...c, handoff: { ...c.handoff, sent: true }, checks: window.Steps.afterHandoff(c, cfg(c.offer).steps) || c.checks }); render();
   };
   ACT.posthand = async (d, el) => {
     el.disabled = true; el.textContent = 'Sending…';

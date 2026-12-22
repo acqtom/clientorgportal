@@ -93,3 +93,35 @@ test('wins: every $1,000 of commission this month, once each, quiet the first ti
   const self = B.discordwins(cash(42000, [call('b', { setter: '', payments: paid(10000) })]), r.state); assert.match(self.text, /Ben\*\* just hit \*\*\$5,000.*\n?/); assert.doesNotMatch(self.text, /Kim/, 'self-set cash is the closer’s, at 15%');
   const next = B.discordwins(data([call('c', { date: '2027-01-02', payments: paid(12000, '2027-01-02') })], { team, today: '2027-01-02' }), r.state); assert.match(next.text, new RegExp(`${KIM}> just hit \\*\\*\\$1,000`)); assert.doesNotMatch(next.text, /Lou/);
 });
+
+test('sales ops reminders: each unticked step at its time, in the prospect’s timezone, once, with a 🚨 follow-up', () => {
+  const STEPS = require('../web/steps.js').STEPS, next = '2026-12-21';
+  const booking = (o = {}) => call('r', { date: next, time: '16:00', bookedOn: T, setter: 'Kim', closer: 'Ben', zone: 'America/New_York', ...o });
+  let state = B.discordops({ ...data([]), steps: STEPS, hour: 9, minute: 0 }, {}).state;
+  const at = (day, h, m, c) => { const r = B.discordops({ ...data([c]), today: day, steps: STEPS, hour: h, minute: m }, state); state = r.state; return r.text || ''; };
+  let c = booking();
+  assert.match(at(T, 10, 0, c), /booked a call/); // seen at 10:00, nothing due yet
+  assert.equal(at(T, 10, 10, c), '');
+  const gc = at(T, 10, 15, c); assert.match(gc, new RegExp(`⏰ <@${KIM}> — \\*\\*Groupchat\\*\\* for \\*\\*Lead r\\*\\*`)); assert.match(gc, /Confirmation page/); assert.doesNotMatch(gc, /Closer vid/, 'the closer waits for the handoff');
+  assert.equal(at(T, 10, 16, c), '', 'said once');
+  c = booking({ handoff: { answers: { Pain: 'x' }, sent: true }, checks: { 'setter:Groupchat': true, 'call:Handoff': true } });
+  const hand = at(T, 10, 40, c); assert.match(hand, /🎬 Handoff done for \*\*Lead r\*\* \(Mon, Dec 21 at 4:00 PM ET\)\. \*\*Ben\*\*, send the \*\*Closer vid\*\* in the GC now\./);
+  assert.match(at(T, 10, 45, c), /🚨 <@\d+> — \*\*Confirmation page\*\* still isn’t done/);
+  assert.match(at(T, 11, 10, c), /🚨 \*\*Ben\*\* — \*\*Closer vid\*\* still isn’t done/);
+  assert.match(at(T, 13, 0, c), /⏰ <@\d+> — \*\*Resource \\?#1\*\* for \*\*Lead r\*\*.*It’s 1:00 PM their time/);
+  const eve = at(T, 19, 0, c); assert.match(eve, /⏰ <@\d+> — \*\*Confirmed\*\* for \*\*Lead r\*\*/); assert.doesNotMatch(eve + at(T, 19, 40, c), /Resource \\?#2/, 'one asset a day: #1 already went today');
+  c = { ...c, checks: { ...c.checks, 'closer:Closer vid': true, 'setter:Confirmation page': true, 'setter:Resource #1': true } };
+  assert.match(at(next, 9, 0, c), /⏰ \*\*Ben\*\* — \*\*Morning asset\*\*/);
+  assert.match(at(next, 14, 0, c), /⏰ \*\*Ben\*\* — \*\*Prep text\*\* for/);
+  assert.match(at(next, 15, 40, c), /🚨 \*\*Ben\*\* — \*\*Prep text \+ video\*\* for/);
+});
+
+test('sales ops reminders: a prospect in London gets assets in London hours, and the first look is quiet', () => {
+  const STEPS = require('../web/steps.js').STEPS;
+  const c = call('u', { date: '2026-12-21', time: '12:00', setter: 'Kim', closer: 'Ben', phone: '+44 7700 900123' });
+  let state = B.discordops({ ...data([c]), steps: STEPS, hour: 15, minute: 0 }, { base: 1, calls: {} }).state; // a channel from before reminders: quiet
+  const at = (day, h, m) => { const r = B.discordops({ ...data([c]), today: day, steps: STEPS, hour: h, minute: m }, state); state = r.state; return r.text || ''; };
+  assert.equal(at(T, 15, 1), '');
+  assert.doesNotMatch(at(T, 18, 0), /Resource \\?#1/, '6 PM ET is 11 PM in London');
+  assert.match(at('2026-12-21', 4, 0), /Resource \\?#1.*It’s 9:00 AM their time/, '9 AM in London is 4 AM ET');
+});

@@ -178,13 +178,13 @@ const mark = (id, fn) => transaction(async (q) => {
 const shortDay = (d) => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
 async function handoffPost(offer, call) {
   const client = await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer), team = client ? JSON.parse(client.value).team || [] : [];
-  const saved = Object.fromEntries((await all("SELECT id, value FROM items WHERE kind='settings' AND id=ANY($1::text[])", [`${offer}|steps`, `${offer}|checks`])).map((r) => [r.id.slice(offer.length + 1), JSON.parse(r.value)]));
   const closer = call.closer && team.find((p) => p.name === call.closer);
-  const checks = STEPS.stepsOf(saved).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
+  const checks = (await stepsFor(offer)).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
   return { name: call.prospect || 'New lead', closer: call.closer, closerId: closer?.discord || '', closerSlack: closer?.slack || '', setter: call.setter, phone: call.phone, when: `${shortDay(call.date)}${call.time ? ' · ' + clock(call.time) + ' ET' : ''}`,
     checks, money: call.handoff.money || 0, heat: call.handoff.heat || 0, setOn: call.handoff.auto ? 'Phone' : '', answers: Object.entries(call.handoff.answers) };
 }
 const STEPS = require('./web/steps.js');
+const stepsFor = async (offer) => STEPS.stepsOf(Object.fromEntries((await all("SELECT id, value FROM items WHERE kind='settings' AND id=ANY($1::text[])", [`${offer}|steps`, `${offer}|checks`])).map((r) => [r.id.slice(offer.length + 1), JSON.parse(r.value)])));
 // Marks the handoff sent before posting, so two updates at once can't post it twice.
 async function post(offer, id, again = false) {
   const to = await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('slack','discord') ORDER BY service", offer); if (!to.length) return [];
@@ -196,6 +196,7 @@ async function post(offer, id, again = false) {
     try { await s.handoff(unlock(c.key, `${offer}|${c.service}`), h); sent.push(s.name); await run("UPDATE connections SET error='' WHERE id=$1 AND error<>''", c.id); } catch (e) { if (!(e instanceof Stop)) console.error(e); problem = e instanceof Stop ? e : new Stop(502, `${s.name} couldn’t be reached. Try again in a minute.`); await run('UPDATE connections SET error=$1 WHERE id=$2', problem.message, c.id); }
   }
   if (!sent.length) { await mark(id, (c) => { c.handoff.sent = false; return true; }); throw problem; }
+  const steps = await stepsFor(offer); await mark(id, (c) => { const checks = STEPS.afterHandoff(c, steps); if (!checks) return false; c.checks = checks; return true; });
   return sent;
 }
 async function handoff(u, b) {
@@ -229,12 +230,12 @@ async function sync(u, b) {
 // fresh: every service has been read in the last 20 minutes, so a daily post has the whole day in it. force: post with what there is.
 async function brief(q, offer, extra, force) {
   const now = Date.now(), today = dayOf(now), client = await q.one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); if (!client) return null;
-  const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3)=$3)) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal', 'teamGoals', 'adjust'].map((k) => `${offer}|${k}`), today);
+  const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3)=$3)) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal', 'teamGoals', 'adjust', 'steps', 'checks'].map((k) => `${offer}|${k}`), today);
   const of = (kind) => rows.filter((r) => r.kind === kind), set = (k) => { const r = of('settings').find((x) => x.id === `${offer}|${k}`); return r && JSON.parse(r.value); };
   const calls = of('calls').map((r) => C.normalise(JSON.parse(r.value))), on = (await q.all('SELECT service FROM connections WHERE offer=$1 AND ready', offer)).map((x) => x.service).filter(isPay);
   const read = (await q.all('SELECT service, synced, state, error FROM connections WHERE offer=$1', offer)).filter((x) => Object.hasOwn(SERVICES, x.service) && !SERVICES[x.service].push);
   return {
-    fresh: !!force || read.every((x) => Number(x.synced) > now - 2 * WAIT && (x.error || !JSON.parse(x.state).at)), offer, today, hour: +clockOf(now).slice(0, 2), minute: +clockOf(now).slice(3), extra, team: JSON.parse(client.value).team || [], daily: set('daily'), monthGoal: set('monthGoal'), teamGoals: set('teamGoals'), adjust: set('adjust'), calls,
+    fresh: !!force || read.every((x) => Number(x.synced) > now - 2 * WAIT && (x.error || !JSON.parse(x.state).at)), offer, today, hour: +clockOf(now).slice(0, 2), minute: +clockOf(now).slice(3), extra, team: JSON.parse(client.value).team || [], daily: set('daily'), steps: STEPS.stepsOf({ steps: set('steps'), checks: set('checks') }), monthGoal: set('monthGoal'), teamGoals: set('teamGoals'), adjust: set('adjust'), calls,
     sales: on.length ? C.live(calls, of('payments').map((r) => JSON.parse(r.value)).filter((p) => on.includes(p.source)), set('payers')).calls : calls, // the same cash the portal shows
     entries: Object.fromEntries(of('entries').map((r) => [r.id, JSON.parse(r.value)])),
   };

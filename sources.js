@@ -65,7 +65,7 @@ const calendly = {
       const p = list(this, (await get(this, this.url(`/scheduled_events/${id(e.uri)}/invitees?count=10`), this.auth(c.key))).collection)[0]; if (!p) return null;
       const host = e.event_memberships?.[0] || {}, qa = (p.questions_and_answers || []).find((q) => /phone|mobile|whatsapp|cell/i.test(q.question));
       return meeting(id(e.uri), ms(e.start_time), {
-        prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: FUNNEL, booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
+        prospect: str(p.name), email: low(p.email), phone: str(p.text_reminder_number || qa?.answer), zone: str(p.timezone), host: { name: str(host.user_name), email: low(host.user_email) }, funnel: FUNNEL, booked: dayOf(ms(e.created_at) || now), up: e.updated_at,
         by: p.invitee_scheduled_by ? await this.user(c, p.invitee_scheduled_by) : {}, outcome: p.rescheduled ? 'Rescheduled' : e.status === 'canceled' || p.status === 'canceled' ? 'Cancelled' : p.no_show ? 'No-Show' : null, before: id(p.old_invitee), next: id(p.new_invitee),
       });
     })).filter(Boolean);
@@ -89,7 +89,7 @@ const ghl = {
   users(c) { return c.memo.users ??= ghl.call(c.key, '/users/', { locationId: c.extra.location }).then((r) => new Map(list(ghl, r.users).map((u) => [u.id, { name: str(u.name || `${u.firstName || ''} ${u.lastName || ''}`), email: low(u.email) }]))); },
   // GoHighLevel moved a call's length and result to meta.call. The old names are still read, for older messages.
   secs: (x) => Number(x.meta?.call?.duration ?? x.meta?.callDuration) || 0, status: (x) => String(x.meta?.call?.status ?? x.meta?.callStatus ?? ''),
-  person: (x = {}) => ({ name: str(x.name || x.contactName || [x.firstName, x.lastName].filter(Boolean).join(' ') || [x.firstNameLowerCase, x.lastNameLowerCase].filter(Boolean).join(' ') || x.email || x.phone), email: low(x.email), phone: str(x.phone) }),
+  person: (x = {}) => ({ name: str(x.name || x.contactName || [x.firstName, x.lastName].filter(Boolean).join(' ') || [x.firstNameLowerCase, x.lastNameLowerCase].filter(Boolean).join(' ') || x.email || x.phone), email: low(x.email), phone: str(x.phone), zone: str(x.timezone) }),
   contact: (c, id) => ((c.memo.people ??= new Map()).get(id) || (c.memo.people.set(id, ghl.call(c.key, `/contacts/${encodeURIComponent(id)}`).then((r) => ghl.person(r.contact), (e) => { if (e.code === 404 || e.code === 400) return ghl.person(); throw e; })), c.memo.people.get(id))),
   async check(key, extra) {
     need(/^[A-Za-z0-9]{10,40}$/.test(extra.location || ''), 'Add the location ID. It’s the code after /location/ in the address bar when you’re in the client’s sub-account.');
@@ -107,7 +107,7 @@ const ghl = {
       const events = list(ghl, (await ghl.call(c.key, '/calendars/events', { locationId: c.extra.location, calendarId: cal.id, startTime: Date.parse(at.from), endTime: Date.parse(at.to) }, null, '2021-04-15')).events).filter((e) => e.contactId && ms(e.startTime, zone));
       const meetings = await pool(events, async (e) => {
         const old = c.known.get('call:' + e.id)?.was, p = old ? { name: old.prospect, email: old.email, phone: old.phone } : await ghl.contact(c, e.contactId);
-        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, host: users.get(e.assignedUserId) || {}, by: users.get(e.createdBy?.userId) || {}, funnel: FUNNEL, booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
+        return meeting(e.id, ms(e.startTime, zone), { prospect: p.name || str(e.title), email: p.email, phone: p.phone, zone: p.zone, host: users.get(e.assignedUserId) || {}, by: users.get(e.createdBy?.userId) || {}, funnel: FUNNEL, booked: dayOf(ms(e.dateAdded, zone) || Date.now()), outcome: { cancelled: 'Cancelled', invalid: 'Cancelled', noshow: 'No-Show' }[e.appointmentStatus] || null });
       });
       return { meetings, next: { ...at, i: at.i + 1 } };
     }

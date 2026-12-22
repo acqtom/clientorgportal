@@ -6,6 +6,9 @@
   // A checklist edited before steps had an order is kept as it was: setter, closer, then call.
   const stepsOf = (own) => own?.steps || (own?.checks ? ['setter', 'closer', 'call'].flatMap((w) => own.checks[w].map((l) => [w, l, ''])) : STEPS);
   const ticked = (c, k) => !!(c.checks?.[k] ?? c.checks?.[RENAMED[k]]);
-  const api = { STEPS, RENAMED, stepsOf, ticked };
+  // A handoff being done means the call is booked and the groupchat is made: both boxes tick themselves. Unconfirmed clears on its own.
+  const AUTO = ([who, label]) => (who === 'call' && /hand ?off/i.test(label)) || (who === 'setter' && /group ?chat|\bgc\b/i.test(label));
+  const afterHandoff = (c, steps) => { const add = steps.filter(AUTO).map(([w, l]) => `${w}:${l}`).filter((k) => !ticked(c, k)); return add.length ? { ...c.checks, ...Object.fromEntries(add.map((k) => [k, true])) } : null; };
+  const api = { STEPS, RENAMED, stepsOf, ticked, afterHandoff };
   if (typeof module !== 'undefined') module.exports = api; else root.Steps = api;
 })(globalThis);

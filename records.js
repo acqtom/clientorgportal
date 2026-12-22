@@ -91,12 +91,13 @@ function rebooked(b, now = Date.now()) {
     b.touch('calls', a.id); b.touch('calls', z.id);
   }
 }
+const zoneOk = (z) => { try { return !!z && !!new Intl.DateTimeFormat('en-US', { timeZone: z }); } catch { return false; } };
 function meetings(b, list) {
   const taken = new Set([...b.known].filter(([k]) => k.startsWith('call:')).map(([, v]) => v.to)), at = (ref) => b.calls.get(b.known.get('call:' + ref)?.to);
   for (const m of [...list].sort((x, y) => x.at - y.at)) {
     const ref = 'call:' + m.ref, had = b.known.get(ref), last = had?.to ? had : null;
     if (!last && rep(b.team, m.host)?.role === 'setter') { b.known.set(ref, { to: '', ...(m.up ? { up: m.up } : {}) }); continue; } // a setter's own triage call isn't a sales call
-    const now = { date: m.date, time: m.time, prospect: m.prospect || 'No name', email: m.email, phone: m.phone, closer: closerOf(b, m.host), outcome: m.outcome };
+    const now = { date: m.date, time: m.time, prospect: m.prospect || 'No name', email: m.email, phone: m.phone, closer: closerOf(b, m.host), outcome: m.outcome, ...(zoneOk(m.zone) ? { zone: m.zone } : {}) }; // the prospect's own timezone, for reminders
     let to = last?.to;
     if (last) { const call = b.calls.get(to); if (call) { if (now.outcome !== last.was.outcome || now.date !== last.was.date || now.time !== last.was.time) unmiss(b, call); merge(b, 'calls', call, now, last.was); } } // a call someone deleted stays deleted
     else {

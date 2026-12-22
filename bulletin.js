@@ -1,6 +1,6 @@
 // What gets posted to each Discord or Slack channel. Written the way Discord formats text; sources.js turns it into Slack's. Every function here is pure: it takes a client's data and what the channel
 // has already been told, and returns the message and the new memory. connections.js loads the data and does the posting.
-const C = require('./web/calc.js'), M = require('./web/metrics.js'), { person, starts } = require('./records.js'), { wall } = require('./common.js');
+const C = require('./web/calc.js'), M = require('./web/metrics.js'), STEPS = require('./web/steps.js'), { person, starts } = require('./records.js'), { wall } = require('./common.js');
 
 const day = (d, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
 const clock = (t) => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -34,9 +34,60 @@ const month = (d) => d.today.slice(0, 8) + '01';
 const fixes = (d, from, role) => Object.fromEntries(Object.entries(d.adjust?.[from.slice(0, 7)] || {}).filter(([k]) => k.startsWith(role + '|')).map(([k, v]) => [k.slice(role.length + 1), role === 'closer' ? { cash: (v.set || 0) + (v.own || 0), closes: v.closes || 0 } : v]));
 const race = (d, from = month(d), to = d.today) => M.race(setters(d).map((p) => p.name), d.sales, from, to, C.stats, 'setter', fixes(d, from, 'setter'));
 
+// ---------- reminders in #sales-ops ----------
+// Each step on the Today checklist is reminded at the time its "when" says, in the prospect's own timezone, to whoever does it.
+// Only unticked steps are reminded. One still unticked 30 minutes later gets a 🚨 follow-up. Assets and resources: one a day,
+// never before 9 AM or after 9 PM their time. A finished handoff tags the closer to send their video straight away.
+const PHONE_ZONES = [['1', 'America/New_York'], ['44', 'Europe/London'], ['61', 'Australia/Sydney'], ['64', 'Pacific/Auckland'], ['353', 'Europe/Dublin'], ['31', 'Europe/Amsterdam'], ['32', 'Europe/Brussels'], ['33', 'Europe/Paris'], ['34', 'Europe/Madrid'], ['351', 'Europe/Lisbon'], ['39', 'Europe/Rome'], ['41', 'Europe/Zurich'], ['45', 'Europe/Copenhagen'], ['46', 'Europe/Stockholm'], ['47', 'Europe/Oslo'], ['48', 'Europe/Warsaw'], ['49', 'Europe/Berlin'], ['27', 'Africa/Johannesburg'], ['234', 'Africa/Lagos'], ['971', 'Asia/Dubai'], ['966', 'Asia/Riyadh'], ['92', 'Asia/Karachi'], ['91', 'Asia/Kolkata'], ['65', 'Asia/Singapore'], ['60', 'Asia/Kuala_Lumpur'], ['63', 'Asia/Manila'], ['852', 'Asia/Hong_Kong'], ['81', 'Asia/Tokyo'], ['82', 'Asia/Seoul'], ['52', 'America/Mexico_City'], ['55', 'America/Sao_Paulo']].sort((a, b) => b[0].length - a[0].length);
+const zoneOf = (c) => c.zone || (String(c.phone || '').trim().startsWith('+') && PHONE_ZONES.find(([p]) => String(c.phone).replace(/\D/g, '').startsWith(p))?.[1]) || 'America/New_York';
+const localDay = (t, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
+const localHour = (t, zone) => +new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(t);
+const localClock = (t, zone) => new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(t);
+const MIN = 6e4, HOUR = 36e5, LATE = 30 * MIN, STALE = 90 * MIN;
+const doneHandoff = (c) => !!c.handoff?.sent || Object.entries(c.checks || {}).some(([k, on]) => on && /^call:hand ?off$/i.test(k));
+// When one step is due for one call, or null when it doesn't apply to this booking.
+function dueAt(c, [who, label, when = ''], start, seen, zone, handedAt) {
+  const w = when.toLowerCase(), quiet = (t) => { const h = localHour(t, zone); return h < 9 ? wall(`${localDay(t, zone)}T09:00:00`, zone) : h >= 21 ? wall(`${C.addDays(localDay(t, zone), 1)}T09:00:00`, zone) : t; };
+  let m;
+  if (who === 'call' && /hand ?off/i.test(label)) return { at: seen + LATE, late: Math.max(seen + LATE, start - 2 * HOUR) };
+  if (who === 'call' && /confirm/i.test(label)) { const eve = wall(`${C.addDays(localDay(start, zone), -1)}T19:00:00`, zone); return { at: eve > seen ? eve : Math.max(seen, start - 2 * HOUR) }; }
+  if (!w || /on the call/.test(w)) return who === 'closer' ? (handedAt ? { at: handedAt, now: true } : null) : { at: seen + 15 * MIN };
+  if ((m = /(\d+)\s*(h|hours?|min|mins|minutes?)\s*before/.exec(w))) { const t = start - +m[1] * (m[2].startsWith('h') ? HOUR : MIN); return { at: Math.max(t, seen), urgent: t >= start - LATE }; }
+  if ((m = /(\d+)\s*(h|hours?)\s*after/.exec(w))) return { at: quiet(seen + +m[1] * HOUR), asset: true };
+  if ((m = /(\d{1,2})(?::(\d\d))?\s*(am|pm)\s*(day before|call day)/.exec(w))) {
+    const h = (+m[1] % 12) + (m[3] === 'pm' ? 12 : 0), dayOf2 = m[4] === 'call day' ? localDay(start, zone) : C.addDays(localDay(start, zone), -1);
+    const t = wall(`${dayOf2}T${String(h).padStart(2, '0')}:${m[2] || '00'}:00`, zone); return t < seen - 5 * MIN ? null : { at: quiet(t), asset: true };
+  }
+  return null;
+}
+function reminders(d, was, P, now, quiet) {
+  const lines = [], told = { ...(was.rem || {}) }, seenAt = { ...(was.seenAt || {}) }, handedAt = { ...(was.handedAt || {}) }, keep = new Set();
+  const live = d.calls.filter((c) => !c.outcome && c.date && c.time && c.date >= d.today && c.date <= C.addDays(d.today, 3));
+  for (const c of live) {
+    const start = wall(`${c.date}T${c.time}:00`); if (start <= now) continue;
+    keep.add(c.id); seenAt[c.id] ||= now;
+    const zone = zoneOf(c), seen = seenAt[c.id], name = P.name(c.prospect), callAt = when(c.date, c.time);
+    if (doneHandoff(c) && !handedAt[c.id]) { handedAt[c.id] = now; if (!quiet) { const vid = (d.steps || []).find(([w, , x]) => w === 'closer' && (!x || /on the call/i.test(x))); if (vid && !STEPS.ticked(c, `closer:${vid[1]}`)) { lines.push(`🎬 Handoff done for ${name} (${callAt}). ${c.closer ? P.tag(c.closer) : 'Closer'}, send the **${safe(vid[1])}** in the GC now.`); told[`${c.id}|closer:${vid[1]}`] = 1; } } }
+    const due = (d.steps || []).map((s) => ({ s, k: `${s[0]}:${s[1]}`, ...(dueAt(c, s, start, seen, zone, handedAt[c.id]) || { at: null }) })).filter((x) => x.at != null && x.at < start);
+    const assets = new Set(); // one asset a day, in their timezone: the first one due that day wins
+    for (const x of due.filter((y) => y.asset).sort((a, b) => a.at - b.at)) { const day = localDay(x.at, zone); if (assets.has(day)) x.at = null; else assets.add(day); }
+    for (const x of due.filter((y) => y.at != null)) {
+      if (STEPS.ticked(c, x.k)) continue;
+      const id = `${c.id}|${x.k}`, stage = told[id] || 0, who = x.s[0] === 'closer' ? c.closer : c.setter, at = who ? P.tag(who) : x.s[0] === 'closer' ? 'No closer on this one' : 'No setter on this one';
+      const late = x.late ?? x.at + LATE;
+      if (stage < 1 && now >= x.at) { told[id] = 1; if (!quiet && now - x.at < STALE && !x.now) lines.push(`${x.urgent ? '🚨' : '⏰'} ${at} — **${safe(x.s[1])}** for ${name} (${callAt}). It’s ${localClock(now, zone)} their time.`); }
+      else if (stage === 1 && now >= late) { told[id] = 2; if (!quiet && now - late < STALE) lines.push(`🚨 ${at} — **${safe(x.s[1])}** still isn’t done for ${name}. Their call is ${callAt}.`); }
+    }
+  }
+  const mine = (k) => keep.has(k.split('|')[0]);
+  return { lines, state: { rem: Object.fromEntries(Object.entries(told).filter(([k]) => mine(k))), seenAt: Object.fromEntries(Object.entries(seenAt).filter(([k]) => keep.has(k))), handedAt: Object.fromEntries(Object.entries(handedAt).filter(([k]) => keep.has(k))) } };
+}
+
 // #sales-ops: every change to the calendar, with what to do about it.
 function ops(d, was) {
   const P = people(d), lines = [], added = [], now = { base: 1, calls: recall(d, (c) => [c.date, c.time || '', c.outcome || '', c.setter || '']) }, claimed = [];
+  const moment = wall(`${d.today}T${String(d.hour).padStart(2, '0')}:${String(d.minute || 0).padStart(2, '0')}:00`), nudge = reminders(d, was, P, moment, !was.base || !was.rem);
+  Object.assign(now, nudge.state);
   if (!was.base) return { state: now };
   const todo = (c, text) => (c.setter ? `${P.tag(c.setter)}, ${text}` : `No setter on this one: ${text}`);
   const lead = (c) => (c.setter ? ` This is ${P.tag(c.setter)}’s lead.` : '');
@@ -78,7 +129,7 @@ function ops(d, was) {
     const lost = ['No-Show', 'Cancelled'].includes(c.outcome) || (c.outcome === 'Rescheduled' && !c.movedTo?.date), why = { booked: 'booked it', spoke: 'spoke to this lead', dialled: 'has been dialling this lead' }[c.setBy];
     lines.push(`🙋 ${P.name(c.prospect)} (${when(c.date, c.time)}) is now ${P.tag(c.setter)}’s call${from ? `, not ${P.name(from)}’s` : ''}${why ? ` (${why})` : ''}.${lost ? ' It still needs a new time.' : ''}`);
   }
-  const out = [...lines.filter(Boolean), ...(added.length > 10 ? [`📅 **${added.length} new calls** were added to the calendar.`] : added)]; // a calendar connected for the first time brings many at once
+  const out = [...lines.filter(Boolean), ...nudge.lines, ...(added.length > 10 ? [`📅 **${added.length} new calls** were added to the calendar.`] : added)]; // a calendar connected for the first time brings many at once
   return { state: now, text: out.join('\n'), users: [...P.users] };
 }
 
