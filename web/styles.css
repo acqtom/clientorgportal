@@ -523,3 +523,7 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .card .row>.ends{display:flex;align-items:center;gap:14px}
 .nowrap{white-space:nowrap}
 .fixrow.cash{grid-template-columns:1fr}
+
+/* The podium fills the rest of the setter card: first place reaches the bottom, second and third stand a little lower */
+.duel .podium{flex:1 1 auto;align-items:stretch;min-height:360px}.duel .spot{justify-content:flex-end}
+.duel .spot .step{flex:none;height:max(56px,40%)}.duel .p1 .step{height:max(92px,54%)}.duel .p3 .step{height:max(40px,30%)}
