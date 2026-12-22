@@ -13,7 +13,7 @@ test('a setter’s day against KPIs', () => {
   r = day({}, { dials: 140 }); assert.deepEqual([r.v, r.back.stage], ['wait', 'unlogged'], 'missing numbers are not a miss');
   assert.equal(day({ newDials: 5 }, {}).v, 'none');
   const past = Array.from({ length: 6 }, () => ({ dials: 50, booked: 2 })); r = day({ newDials: 30, bookings: 4 }, {}, past);
-  assert.deepEqual([r.back.stage, r.back.well], ['dials', ['Calls booked: 4, their best day in the last 30']], 'without a KPI the usual day is the measure');
+  assert.deepEqual([r.back.stage, r.back.well, r.back.bad], ['', [], []], 'without a KPI nothing is judged: the usual day isn’t the measure');
 });
 test('a closer’s day and how close it was', () => {
   const s = stats([{ outcome: 'Closed', pitched: true, revenue: 5000, payments: [{ date: D, amount: 1000, kind: 'new' }] }, { outcome: 'No Close' }, { outcome: 'No Close' }, {}]), list = H.rows('closer', H.values('closer', s, {}, 10), { closes: 2, cash: 4000 });

@@ -72,14 +72,14 @@
   }
   const against = (x) => `${x.label}: ${show(x.value, x.fmt)}${x.goal != null ? ` against a KPI of ${show(x.goal, x.fmt)}` : `, when the usual is ${show(x.avg, x.fmt)}`}`;
   function feedback(role, list, stats = {}) {
-    const by = Object.fromEntries(list.map((x) => [x.k, x])), low = (x) => x.hit === false || (x.goal == null && x.value != null && x.avg > 0 && x.value < x.avg * 0.8), high = (x) => x.hit || (x.goal == null && x.value != null && x.avg > 0 && x.value > x.avg * 1.1);
-    const bad = list.filter(low), well = list.filter((x) => high(x) || x.best);
+    const by = Object.fromEntries(list.map((x) => [x.k, x])), low = (x) => x.hit === false, high = (x) => !!x.hit; // judged against KPIs only, not the usual day
+    const bad = list.filter(low), well = list.filter(high);
     let stage = '';
     if (role === 'setter' && by.dials.value == null) stage = bad.length || by.dials.goal != null ? 'unlogged' : '';
     else stage = ORDER[role].find((k) => low(by[k])) || '';
     if (role === 'closer' && ['closeRate', 'closes'].includes(stage) && stats.shown && stats.pitched < stats.shown) stage = 'offers';
     const [why, fix] = STAGES[stage] || ['', ''];
-    return { well: well.map((x) => `${x.label}: ${show(x.value, x.fmt)}${x.best ? ', their best day in the last 30' : x.hit ? ', KPI hit' : `, above the usual ${show(x.avg, x.fmt)}`}`), bad: bad.map(against), stage, why, fix };
+    return { well: well.map((x) => `${x.label}: ${show(x.value, x.fmt)}, KPI hit`), bad: bad.map(against), stage, why, fix };
   }
   const api = { METRICS, STAGES, rows, values, verdict, score, feedback, against, show };
   if (typeof module !== 'undefined') module.exports = api; else root.Huddle = api;

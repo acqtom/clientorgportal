@@ -533,3 +533,8 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .redial .lead.done>b,.redial .lead.done>span:not(.tools){opacity:.55}
 .redial .lead .tools{justify-content:flex-end}
 .callers{display:block;margin-top:4px;font-size:12.5px;line-height:1.5}
+
+/* Daily Huddles: a roomier feedback box, four even boxes for the rep in focus, and a quiet remove button on wins */
+.note .auto{min-height:110px}
+.quad{grid-auto-rows:1fr}.quad label{display:flex;flex-direction:column}.quad .auto{flex:1;min-height:110px}
+.hud .x{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border-radius:8px;color:var(--mid)}.hud .x:hover{background:var(--soft);color:var(--ink)}.hud .x svg{width:15px;height:15px}
