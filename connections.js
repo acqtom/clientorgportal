@@ -198,7 +198,7 @@ async function handoff(u, b) {
 }
 
 // ---------- what the portal calls ----------
-const WAIT = 10 * 6e4, STUCK = 9e4;
+const WAIT = 6e4, STUCK = 9e4; // each connection is read again a minute after its last read
 // Members learn only that a service is connected. The king admin also sees the last four characters and any problem.
 async function links(u) {
   const rows = await all('SELECT offer, service, hint, ready, error, synced, busy, state, extra FROM connections WHERE $1::boolean OR offer=ANY($2::text[]) ORDER BY offer, service', u.owner, u.offers), now = Date.now();

@@ -108,7 +108,7 @@
     const typing = dialog.open || App.editing || document.activeElement?.matches('input:not([type=checkbox]),textarea,select');
     if (stale && (force || !typing)) { stale = false; render(); }
   }
-  // Connected services are read again every ten minutes while anyone has the portal open.
+  // Connected services are read again every minute while anyone has the portal open.
   let links = [], reading = false, since = 0, scope = '', fullAt = 0; // since: the last change this page has
   const bring = async (offer, service, now) => { let r; do { r = await api('sync', { offer, service, now }); now = false; } while (r.more); return r; };
   async function freshen() {

@@ -82,7 +82,7 @@ test('connecting Stripe, Whop and Commas', async (t) => {
   assert.ok(!JSON.stringify(first).includes('goodkey'));
 
   // updates: nothing new changes nothing; a cleared payment and a new one come in; a bad key keeps the old numbers
-  let calls = seen.length; await run('stripe'); assert.equal(seen.length, calls, 'not read again within ten minutes');
+  let calls = seen.length; await run('stripe'); assert.equal(seen.length, calls, 'not read again within a minute');
   await run('stripe', { now: true }); assert.equal((await data()).version, first.version); assert.ok(seen.slice(calls).every((u) => u.includes('created%5Bgte%5D')));
   charges.find((c) => c.id === 'ch_pending').status = 'succeeded'; extra = [charge('ch_new', { created: now })]; await run('stripe', { now: true }); assert.equal((await pays()).filter((p) => p.amount && !p.currency).length, 122);
   blocked = true; assert.match((await run('stripe', { now: true })).body.error, /didn’t accept/); assert.match((await data()).links[0].error, /didn’t accept/); assert.equal((await pays()).filter((p) => p.amount && !p.currency).length, 122); blocked = false;
