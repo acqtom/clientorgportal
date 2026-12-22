@@ -30,7 +30,9 @@ function progress(d, p) {
 // A lone closer gets all the cash, including payments that match no booked call.
 const sole = (list, cash) => (list.length === 1 ? [{ ...list[0], cash }] : list);
 const month = (d) => d.today.slice(0, 8) + '01';
-const race = (d, from = month(d), to = d.today) => M.race(setters(d).map((p) => p.name), d.sales, from, to, C.stats);
+// Touch-ups typed in on the Scorecards page, for the month that starts on from. A closer's are split by who set the call.
+const fixes = (d, from, role) => Object.fromEntries(Object.entries(d.adjust?.[from.slice(0, 7)] || {}).filter(([k]) => k.startsWith(role + '|')).map(([k, v]) => [k.slice(role.length + 1), role === 'closer' ? { cash: (v.set || 0) + (v.own || 0), closes: v.closes || 0 } : v]));
+const race = (d, from = month(d), to = d.today) => M.race(setters(d).map((p) => p.name), d.sales, from, to, C.stats, 'setter', fixes(d, from, 'setter'));
 
 // #sales-ops: every change to the calendar, with what to do about it.
 function ops(d, was) {
@@ -99,7 +101,7 @@ function board(d, was, ask) {
   if (was.base && was.month !== first) { const from = C.addMonths(first, -1), [w] = race(d, from, C.addDays(first, -1)); if (w?.s.cash > 0) parts.push(`🏆 **${name(from)} winner:** ${P.tag(w.p)} with ${usd(w.s.cash)} collected. That’s the ${usd(M.PRIZE)}! Everyone starts from zero today.`); }
   else if (was.base && top && top !== was.leader) parts.push(was.leader ? `🔥 ${P.tag(top)} just took **first place** from ${P.name(was.leader)}, with ${usd(list[0].s.cash)} this month.` : `🔥 ${P.tag(top)} takes the early lead in the ${usd(M.PRIZE)} race, with ${usd(list[0].s.cash)}.`);
   if (ask || (was.base && due)) {
-    const closers = sole(M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer'), C.stats(d.sales, first, d.today).cash);
+    const closers = sole(M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer', fixes(d, first, 'closer')), C.stats(d.sales, first, d.today).cash + Object.values(fixes(d, first, 'closer')).reduce((n, v) => n + v.cash, 0));
     parts.push([`🏆 **Setter leaderboard** · ${name(first)} · ${left ? `${s(left, 'day')} left` : 'last day'}`,
       ...list.map((x, i) => `${x.s.cash > 0 ? ['🥇', '🥈', '🥉'][i] || `${i + 1}.` : '▫️'} ${P.name(x.p)} · ${usd(x.s.cash)} · ${units(x.s)}`),
       top ? `First place on the last day wins **${usd(M.PRIZE)} cash**.` : `Nobody has cash in yet. The first one in leads the **${usd(M.PRIZE)}** race.`,

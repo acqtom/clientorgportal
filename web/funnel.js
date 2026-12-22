@@ -35,15 +35,41 @@
   // ---------- scorecards ----------
   const PERIODS = [['Today', 1], ['Past 3 days', 3], ['Past 7 days', 7], ['Past 30 days', 30], ['Past 90 days', 90]];
   // The setters' race for the month. It always covers the calendar month, whatever dates are picked for the rest of the page.
+  // Touch-ups: a number typed over what the calls add up to is kept as the difference, for that month only,
+  // so new cash keeps adding on top. Only the owner and admins can make them.
+  const monthOf = (d) => d.slice(0, 7), fixes = (o, d) => cfg(o.id).adjust?.[monthOf(d)] || {}, owner = () => !document.body.classList.contains('member');
+  const fixOf = (o, d, role) => Object.fromEntries(Object.entries(fixes(o, d)).filter(([k]) => k.startsWith(role + '|')).map(([k, v]) => [k.slice(role.length + 1), v]));
+  function saveFix(o, month, key, change) {
+    const all = { ...(cfg(o.id).adjust || {}) }, now = { ...(all[month] || {}) }, x = { ...(now[key] || {}), ...change };
+    for (const k of Object.keys(x)) if (!x[k]) delete x[k];
+    if (Object.keys(x).length) now[key] = x; else delete now[key];
+    if (Object.keys(now).length) all[month] = now; else delete all[month];
+    for (const m of Object.keys(all)) if (m < monthOf(C.addMonths(today(), -3))) delete all[m]; // old months aren't shown any more
+    setCfg(o.id, { adjust: all });
+  }
+  const cents = (n) => Math.round(n * 100) / 100, typedDelta = (v, real) => { const t = String(v ?? '').trim(); if (!t) return 0; const n = amount(t); return n == null ? null : cents(n - real); };
+  const editBtn = (act, o, k = '') => (owner() ? `<button class="quiet" data-act="${act}" data-offer="${o.id}" data-k="${esc(k)}">Edit numbers</button>` : '');
+  const fixNote = '<p class="mute wide">Type the right number for this month. New cash and closes keep adding on top of it. Empty a box to go back to what the calls add up to.</p>';
+  // The setters' race for the month. It always covers the calendar month, whatever dates are picked for the rest of the page.
   function podium(o) {
     const t = today(), first = t.slice(0, 8) + '01', next = C.addMonths(first, 1), left = C.span(t, next) - 2, name = (d) => day(d, { month: 'long' });
-    const race = (from, to) => M.race(names(o, 'setter'), callsFor(o.id), from, to, C.stats);
-    const list = race(first, t), top = list.filter((x) => x.s.cash > 0).slice(0, 3), before = race(C.addMonths(first, -1), C.addDays(first, -1))[0], units = (s) => `${s.closes} ${s.closes === 1 ? 'unit' : 'units'}`;
+    const race = (from, to) => M.race(names(o, 'setter'), callsFor(o.id), from, to, C.stats, 'setter', fixOf(o, from, 'setter'));
+    const list = race(first, t), top = list.filter((x) => x.s.cash > 0).slice(0, 3), before = race(C.addMonths(first, -1), C.addDays(first, -1))[0], units = (s) => `${s.closes} ${s.closes === 1 ? 'unit' : 'units'}${s.edited ? ' · edited' : ''}`;
     const spot = (n) => { const x = top[n]; return `<div class="spot p${n + 1}">${x ? `<span class="face">${esc(x.p.slice(0, 1).toUpperCase())}</span><b>${esc(x.p)}</b><span class="num">${usdShort(x.s.cash)}</span><small class="mute">${units(x.s)}</small>` : '<span class="face open"></span><b class="mute">Open</b><small class="mute">No cash yet</small>'}<div class="step">${n ? `<b>${n + 1}</b>` : `${icon('cup')}<b>${usdShort(M.PRIZE)}</b>`}</div></div>`; };
-    return `<section class="card pad"><div class="row"><h2 class="blue">Setter leaderboard</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">Most cash collected this month wins ${usdShort(M.PRIZE)} cash.</p>
+    return `<section class="card pad"><div class="row"><h2 class="blue">Setter leaderboard</h2><span class="ends">${list.length ? editBtn('fixsetters', o) : ''}<span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></span></div><p class="mute">Most cash collected this month wins ${usdShort(M.PRIZE)} cash.</p>
       ${list.length ? `<div class="podium">${[1, 0, 2].map(spot).join('')}</div>${list.slice(top.length).map((x, i) => `<div class="leader"><span class="place mute">${x.s.cash > 0 ? i + 4 : '–'}</span><div>${esc(x.p)} <small class="mute">${units(x.s)}</small></div><b class="num">${usdShort(x.s.cash)}</b></div>`).join('')}` : '<p class="mute gapt">Nobody in this seat yet.</p>'}
       ${before?.s.cash ? `<p class="mute foot">${name(C.addMonths(first, -1))} winner: <b>${esc(before.p)}</b> with ${usdShort(before.s.cash)}</p>` : ''}</section>`;
   }
+  ACT.fixsetters = (d) => {
+    const o = A.db.clients.find((x) => x.id === d.offer); if (!o) return;
+    const t = today(), first = t.slice(0, 8) + '01', month = monthOf(t), real = M.race(names(o, 'setter'), callsFor(o.id), first, t, C.stats), fix = fixOf(o, t, 'setter');
+    const row = (x, i) => { const f = fix[x.p] || {}; return `<fieldset class="wide fixrow"><legend>${esc(x.p)}</legend><label>Cash collected<input name="c${i}" inputmode="decimal" value="${cents(x.s.cash + (f.cash || 0))}"></label><label>Units<input name="u${i}" inputmode="numeric" value="${x.s.closes + (f.closes || 0)}"></label>${f.cash || f.closes ? `<small class="mute">From the calls: ${usdShort(x.s.cash)} · ${x.s.closes} ${x.s.closes === 1 ? 'unit' : 'units'}</small>` : ''}</fieldset>`; };
+    openDialog('Edit the leaderboard', fixNote + real.map(row).join(''), (form) => {
+      const out = [];
+      for (const [i, x] of real.entries()) { const c = typedDelta(form.get('c' + i), x.s.cash), u = typedDelta(form.get('u' + i), x.s.closes); if (c == null || u == null) return `${x.p}: numbers only, 0 or more.`; out.push([x.p, { cash: c, closes: Math.round(u) }]); }
+      for (const [p, ch] of out) saveFix(o, month, 'setter|' + p, ch); render();
+    }, '', 'Save');
+  };
   // One closer has nobody to race, so they see their commission for the calendar month, whatever dates are picked.
   // Calls a setter booked earn their commission % (10%). Calls they set themselves (no setter on the call, or themselves) earn 15%.
   // All the cash is theirs, and payments that match no booked call count at the setter rate.
@@ -65,17 +91,31 @@
       const next = { ...db.entries }; if (v) next[key] = n; else delete next[key]; put('entries', next); render();
     }, '', 'Save');
   };
-  function closerMonth(o, p) {
-    const t = today(), first = t.slice(0, 8) + '01', left = C.span(t, C.addMonths(first, 1)) - 2, name = (d) => day(d, { month: 'long' }), all = callsFor(o.id), mine = all.filter((c) => c.closer === p.name), money = (n) => usdShort(Math.round(n));
-    const self = mine.filter((c) => !c.setter || c.setter === c.closer), rate = p.rate || 0;
-    const month = (from, to) => { const cash = C.stats(all, from, to).cash, own = C.stats(self, from, to).cash; return { cash, own, set: cash - own, pay: (cash - own) * rate / 100 + own * SELF_RATE / 100 }; };
-    const s = C.stats(mine, first, t), m = month(first, t), show = (n) => (rate ? money(n) : '—');
-    const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
-    return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
-      <div class="earn"><p>Commission this month</p><b class="num">${show(m.pay)}</b>${rate ? goalBar(o, p, m.pay) : `<span class="mute">${document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span>`}</div>
-      <div class="tally duo">${tile('Cash collected', usdShort(m.cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(m.set)}`, show(m.set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(m.own)}`, show(m.own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div>
-      <div class="earn pace" title="Commission by the end of the month at this rate"><p>On pace for</p><b class="num">${show(m.pay / +t.slice(8) * C.daysInMonth(t))}</b></div></section>`;
+  // What the calls add up to for one closer this month, before any touch-up.
+  function closerReal(o, p, from, to) {
+    const all = callsFor(o.id), mine = all.filter((c) => c.closer === p.name), self = mine.filter((c) => !c.setter || c.setter === c.closer), cash = C.stats(all, from, to).cash, own = C.stats(self, from, to).cash;
+    return { cash, own, set: cash - own, closes: C.stats(mine, from, to).closes };
   }
+  function closerMonth(o, p) {
+    const t = today(), first = t.slice(0, 8) + '01', left = C.span(t, C.addMonths(first, 1)) - 2, name = (d) => day(d, { month: 'long' }), money = (n) => usdShort(Math.round(n)), rate = p.rate || 0;
+    const r = closerReal(o, p, first, t), f = fixes(o, t)['closer|' + p.name] || {}, set = r.set + (f.set || 0), own = r.own + (f.own || 0), closes = r.closes + (f.closes || 0), cash = set + own;
+    const pay = set * rate / 100 + own * SELF_RATE / 100, show = (n) => (rate ? money(n) : '—'), mark = (k) => (f[k] ? ' · edited' : '');
+    const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
+    return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="ends">${editBtn('fixcloser', o, p.name)}<span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
+      <div class="earn"><p>Commission this month</p><b class="num">${show(pay)}</b>${rate ? goalBar(o, p, pay) : `<span class="mute">${document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span>`}</div>
+      <div class="tally duo">${tile('Cash collected' + (f.set || f.own ? ' · edited' : ''), usdShort(cash), 'Every payment this month')}${tile('Units closed' + mark('closes'), num(closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(set)}${mark('set')}`, show(set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(own)}${mark('own')}`, show(own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div>
+      <div class="earn pace" title="Commission by the end of the month at this rate"><p>On pace for</p><b class="num">${show(pay / +t.slice(8) * C.daysInMonth(t))}</b></div></section>`;
+  }
+  ACT.fixcloser = (d) => {
+    const o = A.db.clients.find((x) => x.id === d.offer), p = o && o.team.find((x) => x.name === d.k && x.role === 'closer'); if (!p) return;
+    const t = today(), r = closerReal(o, p, t.slice(0, 8) + '01', t), f = fixes(o, t)['closer|' + p.name] || {}, rate = p.rate || 0;
+    const box = (k, label, real) => `<label class="wide">${label}<input name="${k}" inputmode="decimal" value="${cents(real + (f[k] || 0))}">${f[k] ? `<small class="mute">From the calls: ${k === 'closes' ? real : usdShort(real)}</small>` : ''}</label>`;
+    openDialog(`Edit ${esc(p.name)}’s numbers`, fixNote + box('closes', 'Units closed', r.closes) + box('set', `Cash from calls a setter booked (${rate}%)`, r.set) + box('own', `Cash from calls they set themselves (${SELF_RATE}%)`, r.own), (form) => {
+      const ch = { closes: typedDelta(form.get('closes'), r.closes), set: typedDelta(form.get('set'), r.set), own: typedDelta(form.get('own'), r.own) };
+      if (Object.values(ch).some((v) => v == null)) return 'Numbers only, 0 or more.';
+      ch.closes = Math.round(ch.closes); saveFix(o, monthOf(t), 'closer|' + p.name, ch); render();
+    }, '', 'Save');
+  };
   let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {
     const t = today(), [from, to] = custom || [C.addDays(t, 1 - PERIODS.find(([l]) => l === period)[1]), t], days = Array.from({ length: C.span(from, to) }, (_, i) => C.addDays(from, i));

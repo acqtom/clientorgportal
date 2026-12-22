@@ -19,7 +19,8 @@
   const confirmGoal = (goals, old) => goals?.confirmed || Number(old) || 10;
   // The month's race. Most cash wins. Units closed, then calls booked, settle a tie. The prize is for setters.
   const PRIZE = 500;
-  const race = (names, calls, from, to, stats, role = 'setter') => names.map((p) => ({ p, s: stats(calls.filter((c) => c[role] === p), from, to) })).sort((a, b) => b.s.cash - a.s.cash || b.s.closes - a.s.closes || b.s.booked - a.s.booked);
+  // fix: touch-ups typed in for that month, { name: { cash, closes } }, added on top of what the calls add up to.
+  const race = (names, calls, from, to, stats, role = 'setter', fix = {}) => names.map((p) => { const s = stats(calls.filter((c) => c[role] === p), from, to), f = fix[p]; return { p, s: f ? { ...s, cash: s.cash + (f.cash || 0), closes: s.closes + (f.closes || 0), edited: true } : s }; }).sort((a, b) => b.s.cash - a.s.cash || b.s.closes - a.s.closes || b.s.booked - a.s.booked);
 
   // How a month is going against its cash target. Today counts as a day worked, so what is needed is spread over the days after it.
   function pace(cash, goal, today, days) {

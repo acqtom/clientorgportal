@@ -76,3 +76,9 @@ test('a lone closer gets all the cash, and two closers only their own', () => {
   const calls = [call('a', { outcome: 'Closed', payments: paid(1000) }), call('loose', { closer: '', setter: '', date: '', bookedOn: '', payments: paid(400) })], two = data([]).team.concat({ name: 'Cy', role: 'closer' });
   for (const [k, one, own] of [['discordeod', /Ben\*\* .*close rate · \$1,400/, /Ben\*\* .*close rate · \$1,000/], ['discordboard', /Ben\*\* · \$1,400/, /Ben\*\* · \$1,000/]]) { assert.match(B[k](data(calls), {}, true).text, one); assert.match(B[k](data(calls, { team: two }), {}, true).text, own); }
 });
+
+test('leaderboard: touch-ups from the Scorecards page add on top of the calls', () => {
+  const d = data([call('a', { payments: paid(900) })], { hour: 19, adjust: { '2026-12': { 'setter|Lou': { cash: 1500, closes: 2 }, 'setter|Kim': { cash: -100 } } } });
+  const text = B.discordboard(d, {}, true).text; assert.match(text, /🥇 \*\*Lou\*\* · \$1,500 · 2 units/); assert.match(text, /🥈 \*\*Kim\*\* · \$800/);
+  assert.equal(M.race(['Kim'], d.sales, '2026-12-01', T, require('../web/calc.js').stats, 'setter', { Kim: { cash: 50 } })[0].s.cash, 950);
+});
