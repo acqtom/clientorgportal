@@ -85,22 +85,31 @@
   // Picks up what other people changed, without redrawing over something being typed.
   async function sync(force) {
     if (waiting) return;
-    let r; try { r = await api('data', { version }); } catch { return force === 'first' ? Promise.reject() : undefined; }
+    const whole = Date.now() - fullAt > 36e5; // once an hour everything is fetched again, in case a change slipped past
+    let r; try { r = await api('data', { version, ...(since && !whole ? { since, scope } : {}) }); } catch { return force === 'first' ? Promise.reject() : undefined; }
     if (waiting) return;
     if (JSON.stringify(r.links) !== JSON.stringify(links)) { links = r.links; stale = true; }
     freshen();
     if (r.items) {
-      Object.assign(db, structuredClone(EMPTY)); version = r.version; me = r.user; stale = true;
-      for (const [k, id, v] of r.items) {
-        if (Array.isArray(db[k])) db[k].push(k === 'calls' ? C.normalise(v) : v);
-        else if (k === 'settings') { const [o, n] = id.split('|'); (db.settings[o] ??= {})[n] = v; } else db[k][id] = v;
+      if (!r.partial) { Object.assign(db, structuredClone(EMPTY)); fullAt = Date.now(); }
+      version = r.version; since = r.since; scope = r.scope; me = r.user; stale = true;
+      // Only what changed comes back after the first time: each record replaces its old copy, and deleted ones are taken out.
+      const where = (k, id) => (Array.isArray(db[k]) ? db[k].findIndex((x) => x.id === id) : -1);
+      for (const [k, id] of r.gone || []) {
+        if (!Object.hasOwn(EMPTY, k)) continue;
+        if (Array.isArray(db[k])) { const i = where(k, id); if (i >= 0) db[k].splice(i, 1); } else if (k === 'settings') { const [o, n] = id.split('|'); delete db.settings[o]?.[n]; } else delete db[k][id];
+      }
+      for (const [k, id, raw] of r.items) {
+        if (!Object.hasOwn(EMPTY, k)) continue;
+        const v = k === 'calls' ? C.normalise(raw) : raw;
+        if (Array.isArray(db[k])) { const i = r.partial ? where(k, id) : -1; if (i >= 0) db[k][i] = v; else db[k].push(v); } else if (k === 'settings') { const [o, n] = id.split('|'); (db.settings[o] ??= {})[n] = v; } else db[k][id] = v;
       }
     }
     const typing = dialog.open || App.editing || document.activeElement?.matches('input:not([type=checkbox]),textarea,select');
     if (stale && (force || !typing)) { stale = false; render(); }
   }
   // Connected services are read again every ten minutes while anyone has the portal open.
-  let links = [], reading = false;
+  let links = [], reading = false, since = 0, scope = '', fullAt = 0; // since: the last change this page has
   const bring = async (offer, service, now) => { let r; do { r = await api('sync', { offer, service, now }); now = false; } while (r.more); return r; };
   async function freshen() {
     if (reading || document.hidden) return;

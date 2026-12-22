@@ -127,8 +127,13 @@ const signedIn = {
   async data(b, req, res, u) {
     const v = await version(), links = await connections.links(u);
     if (b.version === v) return { version: v, links };
-    const items = (await all('SELECT kind, id, value FROM items WHERE $1::boolean OR offer=ANY($2::text[]) ORDER BY seq', u.owner, u.offers)).map((r) => [r.kind, r.id, JSON.parse(r.value)]);
-    return { version: v, user: { name: u.name, email: u.email, owner: u.owner }, links, items };
+    // Only what changed since the portal last asked, when it says where it got to and can still see the same clients.
+    // A save can finish just after a later one, so the last few changes are sent again: they simply replace themselves.
+    const scope = u.owner ? '*' : [...u.offers].sort().join(','), since = Number.isSafeInteger(b.since) && b.since > 0 && b.scope === scope ? b.since : 0;
+    const last = Number((await one('SELECT COALESCE(max(ver), 0) AS n FROM items')).n), from = Math.max(0, since - 200);
+    const items = (await all(`SELECT kind, id, value FROM items WHERE ($1::boolean OR offer=ANY($2::text[]))${since ? ' AND ver>$3' : ''} ORDER BY seq`, u.owner, u.offers, ...(since ? [from] : []))).map((r) => [r.kind, r.id, JSON.parse(r.value)]);
+    const gone = since ? (await all('SELECT kind, id FROM gone WHERE ($1::boolean OR offer=ANY($2::text[])) AND ver>$3', u.owner, u.offers, from)).map((r) => [r.kind, r.id]) : undefined;
+    return { version: v, since: last, scope, user: { name: u.name, email: u.email, owner: u.owner }, links, items, ...(since ? { partial: true, gone } : {}) };
   },
   async save(b, req, res, u) {
     const out = await change(u, b); // a result or a number someone typed may be news for Discord

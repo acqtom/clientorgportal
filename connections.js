@@ -144,7 +144,7 @@ async function update(c) {
       ctx.calendarSeen = first ? JSON.parse(on.get(first)).seen || 0 : 0;
     }
     do {
-      if (!pay) ctx.known = (await records.open(direct, c.offer, c.service)).known;
+      if (!pay) ctx.known = await records.knownOf(direct, c.offer, c.service);
       const r = await step(c, s, ctx, at, state, done); if (!r.alive) return { more: false };
       at = r.next;
     } while (at && Date.now() < stop);

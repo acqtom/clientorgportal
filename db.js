@@ -22,6 +22,17 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS tries(key TEXT PRIMARY KEY, n INTEGER NOT NULL, expires BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS items(seq BIGSERIAL, kind TEXT, id TEXT, offer TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind, id))',
+  // Every saved record gets the next change number, and a deleted one leaves a note, so an open portal fetches only what changed (portal.js data).
+  'CREATE SEQUENCE IF NOT EXISTS item_ver',
+  'ALTER TABLE items ADD COLUMN IF NOT EXISTS ver BIGINT',
+  'CREATE TABLE IF NOT EXISTS gone(kind TEXT, id TEXT, offer TEXT NOT NULL, ver BIGINT NOT NULL, PRIMARY KEY(kind, id))',
+  `CREATE OR REPLACE FUNCTION item_ver() RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS $f$ BEGIN
+    IF TG_OP = 'DELETE' THEN INSERT INTO gone VALUES(OLD.kind, OLD.id, OLD.offer, nextval('item_ver')) ON CONFLICT(kind, id) DO UPDATE SET offer=excluded.offer, ver=excluded.ver; RETURN OLD; END IF;
+    NEW.ver := nextval('item_ver'); IF TG_OP = 'INSERT' THEN DELETE FROM gone WHERE kind=NEW.kind AND id=NEW.id; END IF; RETURN NEW;
+  END $f$`,
+  'CREATE OR REPLACE TRIGGER items_ver BEFORE INSERT OR UPDATE OR DELETE ON items FOR EACH ROW EXECUTE FUNCTION item_ver()',
+  'UPDATE items SET ver=0 WHERE ver IS NULL', // records from before: the trigger numbers them
+  'CREATE INDEX IF NOT EXISTS items_by_ver ON items(ver)',
   'CREATE TABLE IF NOT EXISTS hits(site TEXT, day TEXT, k TEXT, n INTEGER NOT NULL, PRIMARY KEY(site, day, k))', // what a custom page counted: see web/track.js
   'CREATE TABLE IF NOT EXISTS answers(offer TEXT, id TEXT, at BIGINT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(offer, id))', // form answers, for Lead DNA: see connections.js
   'CREATE TABLE IF NOT EXISTS meta(one BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (one), v INTEGER NOT NULL)',
@@ -32,7 +43,7 @@ const SCHEMA = [
   "ALTER TABLE connections ADD COLUMN IF NOT EXISTS extra TEXT NOT NULL DEFAULT '{}'",
   'CREATE TABLE IF NOT EXISTS synced(offer TEXT, service TEXT, ref TEXT, value TEXT NOT NULL, PRIMARY KEY(offer, service, ref))', // what each service last sent: see records.js
   // Supabase also offers tables through a public web API. With this on and no policies, that API sees nothing. The portal owns the tables, so it still can.
-  ...['users', 'invites', 'sessions', 'tries', 'items', 'meta', 'connections', 'synced', 'hits', 'answers'].map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
+  ...['users', 'invites', 'sessions', 'tries', 'items', 'meta', 'connections', 'synced', 'hits', 'answers', 'gone'].map((t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY`),
 ];
 const helpers = (query) => ({
   one: async (sql, ...a) => (await query(sql, a)).rows[0],

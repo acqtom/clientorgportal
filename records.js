@@ -38,6 +38,8 @@ async function open(q, offer, service) {
     },
   };
 }
+// Only what a service last sent, without opening the client's calls and leads: much less to read.
+const knownOf = async (q, offer, service) => new Map((await q.all("SELECT ref, value FROM synced WHERE offer=$1 AND service=$2 AND ref NOT LIKE 'n:%'", offer, service)).map((r) => [r.ref, JSON.parse(r.value)]));
 const remember = async (q, offer, service, rows) => { if (rows.length) await q.run('INSERT INTO synced(offer, service, ref, value) SELECT $1, $2, ref, value FROM unnest($3::text[], $4::text[]) AS t(ref, value) ON CONFLICT(offer, service, ref) DO UPDATE SET value=excluded.value', offer, service, rows.map((x) => x[0]), rows.map((x) => JSON.stringify(x[1]))); };
 function merge(b, kind, record, now, last) {
   for (const [k, v] of Object.entries(now)) {
@@ -268,4 +270,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };

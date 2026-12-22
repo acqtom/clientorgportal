@@ -31,6 +31,14 @@ test('sign-in, invites and access', async (t) => {
   assert.match(login.raw, /HttpOnly; SameSite=Lax/);
   assert.equal(await page('/', boss), 200); assert.equal(await page('/server.js', boss), 404);
   assert.equal((await post('save', { set: [['clients', 'acme', { id: 'acme', name: 'Acme', team: [] }], ['calls', 'c1', { id: 'c1', offer: 'acme', prospect: 'Secret' }], ['settings', 'acme|assets', { a: 1 }]] }, boss)).status, 200);
+  // an open portal fetches only what changed since it last asked, and hears about deletions
+  const full = (await post('data', {}, boss)).body; assert.ok(full.items.length >= 3 && full.since > 0 && !full.partial);
+  for (let i = 0; i < 205; i++) await post('save', { set: [['entries', `acme|x|2026-01-01|n${i}`, i]] }, boss); // more than the few sent again
+  await post('save', { set: [['calls', 'c9', { id: 'c9', offer: 'acme', prospect: 'New' }]], del: [['entries', 'acme|x|2026-01-01|n0']] }, boss);
+  const step = (await post('data', { version: full.version, since: (await post('data', {}, boss)).body.since - 1, scope: full.scope }, boss)).body;
+  assert.equal(step.partial, true); assert.ok(step.items.some((i) => i[1] === 'c9') && !step.items.some((i) => i[1] === 'acme'), 'only what changed'); assert.deepEqual(step.gone, [['entries', 'acme|x|2026-01-01|n0']]);
+  assert.equal((await post('data', { version: full.version, since: full.since, scope: 'other' }, boss)).body.partial, undefined, 'a different set of clients gets everything');
+  await post('save', { del: [['calls', 'c9'], ...Array.from({ length: 205 }, (_, i) => ['entries', `acme|x|2026-01-01|n${i}`]).slice(1)] }, boss);
   const inv = await post('invite', { name: 'Rep', email: 'rep@x.co', offers: ['investors-blueprint', 'made-up'] }, boss), token = inv.body.link.split('=')[1];
   assert.equal(inv.body.problem, ''); assert.deepEqual(mail[0].to, ['rep@x.co']); assert.equal(mail[0].auth, 'Bearer key'); assert.ok(mail[0].text.includes(inv.body.link) && mail[0].html.includes(inv.body.link));
   refuse = true; const lost = await post('invite', { name: '<b>X', email: 'lost@x.co', offers: [] }, boss);
