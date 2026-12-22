@@ -65,10 +65,10 @@
   ACT.fixsetters = (d) => {
     const o = A.db.clients.find((x) => x.id === d.offer); if (!o) return;
     const t = today(), first = t.slice(0, 8) + '01', month = monthOf(t), real = M.race(names(o, 'setter'), callsFor(o.id), first, t, C.stats), fix = fixOf(o, t, 'setter');
-    const row = (x, i) => { const f = fix[x.p] || {}; return `<fieldset class="wide fixrow"><legend>${esc(x.p)}</legend><label>Cash collected<input name="c${i}" inputmode="decimal" value="${cents(x.s.cash + (f.cash || 0))}"></label><label>Units<input name="u${i}" inputmode="numeric" value="${x.s.closes + (f.closes || 0)}"></label>${f.cash || f.closes ? `<small class="mute">From the calls: ${usdShort(x.s.cash)} · ${x.s.closes} ${x.s.closes === 1 ? 'unit' : 'units'}</small>` : ''}</fieldset>`; };
-    openDialog('Edit the leaderboard', fixNote + real.map(row).join(''), (form) => {
+    const row = (x, i) => { const f = fix[x.p] || {}; return `<fieldset class="wide fixrow cash"><legend>${esc(x.p)}</legend><label>Cash collected<input name="c${i}" inputmode="decimal" value="${cents(x.s.cash + (f.cash || 0))}"></label>${f.cash ? `<small class="mute">From the calls: ${usdShort(x.s.cash)}</small>` : ''}</fieldset>`; };
+    openDialog('Edit the leaderboard', '<p class="mute wide">Type the right cash for this month. New cash keeps adding on top of it. Empty a box to go back to what the calls add up to.</p>' + real.map(row).join(''), (form) => {
       const out = [];
-      for (const [i, x] of real.entries()) { const c = typedDelta(form.get('c' + i), x.s.cash), u = typedDelta(form.get('u' + i), x.s.closes); if (c == null || u == null) return `${x.p}: numbers only, 0 or more.`; out.push([x.p, { cash: c, closes: Math.round(u) }]); }
+      for (const [i, x] of real.entries()) { const c = typedDelta(form.get('c' + i), x.s.cash); if (c == null) return `${x.p}: numbers only, 0 or more.`; out.push([x.p, { cash: c, closes: 0 }]); }
       for (const [p, ch] of out) saveFix(o, month, 'setter|' + p, ch); render();
     }, '', 'Save');
   };
