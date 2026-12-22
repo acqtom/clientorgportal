@@ -96,7 +96,8 @@
   // What the calls add up to for one closer this month, before any touch-up.
   function closerReal(o, p, from, to) {
     const all = callsFor(o.id), mine = all.filter((c) => c.closer === p.name), self = mine.filter((c) => !c.setter || c.setter === c.closer), cash = C.stats(all, from, to).cash, own = C.stats(self, from, to).cash;
-    return { cash, own, set: cash - own, closes: C.stats(mine, from, to).closes };
+    // A unit is a new person: their first ever payment landed this month. Plan instalments and money from earlier buyers don't count.
+    return { cash, own, set: cash - own, closes: C.stats(all, from, to).deals };
   }
   function closerMonth(o, p) {
     const t = today(), first = t.slice(0, 8) + '01', left = C.span(t, C.addMonths(first, 1)) - 2, name = (d) => day(d, { month: 'long' }), money = (n) => usdShort(Math.round(n)), rate = p.rate || 0;
@@ -105,7 +106,7 @@
     const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
     return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="ends">${editBtn('fixcloser', o, p.name)}<span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
       <div class="earn"><p>Commission this month</p><b class="num">${show(pay)}</b>${rate ? goalBar(o, p, pay) : `<span class="mute">${document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span>`}</div>
-      <div class="tally duo">${tile('Cash collected' + (f.set || f.own ? ' · edited' : ''), usdShort(cash), 'Every payment this month')}${tile('Units closed' + mark('closes'), num(closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(set)}${mark('set')}`, show(set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(own)}${mark('own')}`, show(own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div>
+      <div class="tally duo">${tile('Cash collected' + (f.set || f.own ? ' · edited' : ''), usdShort(cash), 'Every payment this month')}${tile('Units closed' + mark('closes'), num(closes), 'New people whose first payment came in this month')}${tile(`${rate}% of ${usdShort(set)}${mark('set')}`, show(set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(own)}${mark('own')}`, show(own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div>
       <div class="earn pace" title="Commission by the end of the month at this rate"><p>On pace for</p><b class="num">${show(pay / +t.slice(8) * C.daysInMonth(t))}</b></div></section>`;
   }
   ACT.fixcloser = (d) => {
