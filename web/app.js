@@ -193,7 +193,7 @@
         <button data-act="theme" aria-label="Switch light or dark" title="Switch light or dark">${icon('sun')}</button>
         <button data-act="password" aria-label="${esc(me.name)}: change your password" title="${esc(me.name)}: change your password"><span class="badge me">${esc(me.name[0] || '?')}</span></button>
       </aside>
-      <aside class="side"><div class="sidehead">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img src="assets/logo-icon.png" alt="" width="22" height="22"><span>${esc(P.brand)}</span></a>`}<button class="fold" data-act="side" aria-label="Hide the side bar" title="Hide the side bar">${icon('side')}</button></div><nav aria-label="Main">${nav}</nav></aside>
+      <aside class="side"><div class="sidehead">${offer ? `<a class="brand" href="#/offers/${offer.id}/today">${badge(offer)}<span>${esc(offer.name)}</span></a>` : `<a class="brand" href="#/"><img class="mark" src="assets/mentem-mark.png" alt="" height="16"><span>${esc(P.brand)}</span></a>`}<button class="fold" data-act="side" aria-label="Hide the side bar" title="Hide the side bar">${icon('side')}</button></div><nav aria-label="Main">${nav}</nav></aside>
       <div class="panel"><div class="top"><button class="fold" data-act="side" aria-label="Show the side bar" title="Show the side bar">${icon('side')}</button><strong>${esc(title)}</strong><div class="tools">${offer ? `<button class="pill main" data-act="call" data-offer="${offer.id}">${icon('phone')}Log a call</button>` : ''}<button class="quiet" data-act="signout">Sign out</button></div></div><main class="page ${name === 'Home' ? 'home' : ''}"></main></div></div>`;
     view();
     $('.panel').scrollTop = scroll;

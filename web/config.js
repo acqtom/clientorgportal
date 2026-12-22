@@ -1,6 +1,6 @@
 // Everything you are likely to edit lives here.
 window.PORTAL = {
-  brand: 'paidcoaching.com',
+  brand: 'Mentem Ops',
   // "Today" and every "this month" figure use the reporting timezone.
   reportingTimezone: 'America/New_York',
   clock: { city: 'Auckland', timezone: 'Pacific/Auckland' },

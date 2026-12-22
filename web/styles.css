@@ -545,3 +545,4 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .crmusers td{padding:9px 8px 9px 0;border-top:1px solid var(--line);vertical-align:top}.crmusers small{display:block;margin-top:2px;font-size:12px}.crmusers .dot{margin-right:6px}
 .crmusers{min-width:0}.crmusers table{table-layout:fixed}.crmusers th:nth-child(1){width:34%}.crmusers th:nth-child(3){width:100px;text-align:right}.crmusers td:nth-child(3){text-align:right}
 .crmusers td,.crmusers th{white-space:normal;overflow-wrap:anywhere}.crmusers .sub{color:var(--ink)}
+.side .brand img.mark{height:16px;width:auto;flex:none}
