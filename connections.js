@@ -50,6 +50,10 @@ async function saveFound(q, c, found, calendar) {
   if (found.meetings) records.meetings(b, found.meetings);
   if (found.unpicked) records.unpick(b, found.unpicked);
   const nums = found.day ? records.crmDay(b, found, (id) => SERVICES[c.service].crmPage(JSON.parse(c.extra), id)) : (found.funnel || []).map(([k, n]) => ['funnel', `${c.offer}|${k}`, n]);
+  if (found.day && found.day === dayOf(Date.now())) { // what today's read saw, for the king admin on Integrations
+    const row = await q.one('SELECT extra FROM connections WHERE offer=$1 AND service=$2', c.offer, c.service);
+    if (row) await q.run('UPDATE connections SET extra=$1 WHERE offer=$2 AND service=$3', JSON.stringify({ ...JSON.parse(row.extra), calls: records.callers(b, found) }), c.offer, c.service);
+  }
   if (found.recordings) records.recordings(b, found.recordings);
   if (found.claims) records.dialled(b, found.claims, Date.now());
   if (found.match) { records.matchRecordings(b, calendar); if (calendar) records.noShows(b, found.match); }

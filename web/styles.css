@@ -532,3 +532,4 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .redial .back{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;background:var(--green-bg);color:var(--green);font-size:13px;font-weight:500;white-space:nowrap}.redial .back svg{width:15px;height:15px}
 .redial .lead.done>b,.redial .lead.done>span:not(.tools){opacity:.55}
 .redial .lead .tools{justify-content:flex-end}
+.callers{display:block;margin-top:4px;font-size:12.5px;line-height:1.5}

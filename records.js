@@ -164,6 +164,15 @@ function crmDay(b, { day, leads, dials }, link) {
   for (const c of b.calls.values()) if (c.bookedOn === day && !c.movedFrom && setters.some((p) => p.name === c.setter)) add(c.setter, 'bookings');
   return setters.flatMap(({ name }) => ['conversations', 'bookings', 'leads', 'newDials', 'outDials', 'answered', 'fast'].map((k) => ['entries', `${b.offer}|${name}|${day}|${k}`, n.get(`${name}|${k}`) || 0]));
 }
+// Today's calls by who made them in the CRM, for the Integrations page, so a caller who isn't matched to the team shows up.
+// Only CRM user names and counts: no lead details.
+function callers(b, { day, leads, dials }) {
+  const out = dials.filter((d) => d.out), by = new Map();
+  for (const d of out) { const k = str(d.user?.name) || str(d.user?.email); by.set(k, (by.get(k) || 0) + 1); }
+  const people = [...by].map(([name, n]) => { const p = name && rep(b.team, { name, email: [...dials].find((d) => (str(d.user?.name) || str(d.user?.email)) === name)?.user?.email }); return [name, n, p?.name || '', p?.role || '']; }).sort((x, y) => y[1] - x[1]).slice(0, 12);
+  const rung = new Set(out.map((d) => d.lead));
+  return { day, out: out.length, in: dials.length - out.length, people, leads: leads.length, rung: leads.filter((l) => rung.has(l.ref)).length };
+}
 // A booked call belongs to the setter who last spoke to that person in the two weeks before it.
 function credit(b) {
   const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).map(([, v]) => v).sort((x, y) => y.at - x.at), from = dayOf(Date.now() - 14 * 864e5);
@@ -270,4 +279,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { callers, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
