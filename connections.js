@@ -262,6 +262,7 @@ async function tick() {
   }
   for (const { offer } of await all('SELECT DISTINCT offer FROM connections WHERE service=ANY($1::text[])', Object.keys(bulletin))) await announce(offer, undefined, true); // nothing else may run tonight, so the daily posts don't wait any longer
   await run('DELETE FROM answers WHERE at<$1', start - 200 * 864e5);
+  await alerts().catch((e) => { if (!(e instanceof Stop)) console.error(e); });
   if (Date.now() - start < 15e3) await dailyDna().catch((e) => { if (!(e instanceof Stop)) console.error(e); }); // Claude can take half a minute, and Vercel stops at 60 seconds
   return {};
 }
@@ -374,6 +375,26 @@ async function profile(offer) {
   await run("INSERT INTO items(kind, id, offer, value) VALUES('settings', $1, $2, $3) ON CONFLICT(kind, id) DO UPDATE SET value=excluded.value", `${offer}|dna`, offer, JSON.stringify(value)); await run('UPDATE meta SET v=v+1');
   return {};
 }
+// ---------- problems, posted to #org-notis ----------
+// A problem is posted once it has lasted 20 minutes, so a busy moment isn't reported, and again when it's fixed.
+const LASTS = 20 * 6e4;
+async function alerts(now = Date.now()) {
+  const a = await one("SELECT * FROM connections WHERE offer=$1 AND service='discordalerts'", SHARED); if (!a) return;
+  const was = JSON.parse(a.state).seen || {}, seen = {}, bad = [], fixed = [];
+  const names = new Map((await all("SELECT id, value FROM items WHERE kind='clients'")).map((r) => [r.id, JSON.parse(r.value).name]));
+  const label = (k) => { const i = k.lastIndexOf('|'), offer = k.slice(0, i), s = k.slice(i + 1); return `${offer === SHARED ? 'Every client' : names.get(offer) || 'A deleted client'} · ${SERVICES[s]?.name || s}`; };
+  for (const c of await all("SELECT offer, service, error FROM connections WHERE error<>'' AND service<>'discordalerts'")) {
+    const k = `${c.offer}|${c.service}`, p = was[k]?.e === c.error ? was[k] : { e: c.error, at: now };
+    if (!p.sent && now - p.at >= LASTS) { bad.push(`• ${label(k)}: ${c.error}`); p.sent = true; }
+    seen[k] = p;
+  }
+  for (const [k, p] of Object.entries(was)) if (p.sent && !seen[k]) fixed.push(`• ${label(k)}`);
+  const text = [bad.length && `**Needs fixing**\n${bad.join('\n')}`, fixed.length && `**Working again**\n${fixed.join('\n')}`].filter(Boolean).join('\n\n');
+  if (text) {
+    try { await SERVICES.discordalerts.say(unlock(a.key, `${SHARED}|discordalerts`), text); } catch (e) { if (e instanceof Stop) { await run('UPDATE connections SET error=$1 WHERE id=$2', e.message, a.id); return; } throw e; }
+  }
+  await run("UPDATE connections SET state=$1, error='' WHERE id=$2", JSON.stringify({ seen }), a.id);
+}
 // Once a day per client, on a tick with time to spare. Clients with nothing to read are skipped.
 async function dailyDna() {
   if (!await claudeKey()) return;
@@ -381,4 +402,4 @@ async function dailyDna() {
   const due = (await all("SELECT id FROM items WHERE kind='clients'")).map((r) => r.id).filter((o) => !(at.get(o) > Date.now() - 20 * 36e5)).sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0));
   for (const o of due) { try { return await profile(o); } catch (e) { if (!(e instanceof Stop) || e.status !== 400) throw e; } }
 }
-module.exports = { dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };
+module.exports = { alerts, dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };

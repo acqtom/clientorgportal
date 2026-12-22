@@ -358,6 +358,8 @@ const discord = {
 // The other channels, on Discord and on Slack. Each has its own webhook, and bulletin.js writes what they say.
 const CHANNELS = { ops: ['#sales-ops', 'Sales updates'], board: ['#leaderboard-updates', 'Leaderboard updates'], cal: ['#tomorrow-calendar', 'Tomorrow’s calendar'], wins: ['#wins', 'Wins'], eod: ['#eod-sales-overview', 'The end of day sales overview'] };
 const channels = Object.fromEntries(Object.entries({ discord, slack }).flatMap(([app, s]) => Object.entries(CHANNELS).map(([k, [name, about]]) => [app + k, { ...s, name: `${s.name} ${name}`, about }])));
+// Problems with the portal itself, for every client: a broken connection, a refused key, a plan that has run out.
+const discordalerts = { ...discord, name: 'Discord #org-notis', shared: true, async check(key) { await send(this, this.url(key), { content: 'Problems with the paidcoaching.com portal will be posted here: a broken connection, a refused key or a plan that has run out.', allowed_mentions: { parse: [] } }); return {}; } };
 const claude = { name: 'Claude', push: true, shared: true, async check(key) { need(/^sk-ant-/.test(key), 'A Claude API key starts with sk-ant-.'); await reader.check(key); return {}; } };
 
-module.exports = { PRIVATE, calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
+module.exports = { PRIVATE, calendly, ghl, close, fathom, meta, typeform, vturb, custom, SITE, slack, discord, ...channels, discordalerts, claude, CALENDARS: ['calendly', 'ghl', 'close'] };
