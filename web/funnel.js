@@ -55,7 +55,7 @@
     if (!goal) return `<button class="pill main" ${at}>Set a goal</button>`;
     const share = Math.min(100, (pay / goal) * 100);
     return `<div class="track aim wide" role="progressbar" aria-label="Commission goal" aria-valuenow="${Math.round(share)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${share}%"></i></div>
-      <div class="goal"><span>${pay >= goal ? `Goal hit: ${usdShort(goal)}` : `${Math.floor(share)}% to goal`}</span><button class="quiet" ${at}>Change goal</button></div>`;
+      <div class="goal"><span>${pay >= goal ? `Goal hit: ${usdShort(goal)}` : `${Math.floor(share)}% to the ${usdShort(goal)} goal`}</span><button class="quiet" ${at}>Change goal</button></div>`;
   }
   ACT.closergoal = (d) => {
     const o = A.db.clients.find((x) => x.id === d.offer), p = o && o.team.find((x) => x.name === d.k); if (!p) return;
@@ -72,8 +72,9 @@
     const s = C.stats(mine, first, t), m = month(first, t), show = (n) => (rate ? money(n) : '—');
     const tile = (label, v, hint) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b></div>`;
     return `<section class="card pad"><div class="row"><h2 class="blue">Closer commission</h2><span class="mute">${name(t)} · ${left ? `${left} ${left === 1 ? 'day' : 'days'} left` : 'last day'}</span></div><p class="mute">${esc(p.name)}’s commission for the full month so far.</p>
-      <div class="earn"><div class="duo"><div><p>Commission this month</p><b class="num">${show(m.pay)}</b></div><div title="Commission by the end of the month at this rate"><p>On pace for</p><b class="num">${show(m.pay / +t.slice(8) * C.daysInMonth(t))}</b></div></div>${rate ? goalBar(o, p, m.pay) : `<span class="mute">${document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span>`}</div>
-      <div class="tally duo">${tile('Cash collected', usdShort(m.cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(m.set)}`, show(m.set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(m.own)}`, show(m.own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div></section>`;
+      <div class="earn"><p>Commission this month</p><b class="num">${show(m.pay)}</b>${rate ? goalBar(o, p, m.pay) : `<span class="mute">${document.body.classList.contains('member') ? 'No commission % set yet' : `<a class="blue" href="#/offers/${o.id}/team">Set their commission %</a> to see this`}</span>`}</div>
+      <div class="tally duo">${tile('Cash collected', usdShort(m.cash), 'Every payment this month')}${tile('Units closed', num(s.closes), 'Their calls this month that closed')}${tile(`${rate}% of ${usdShort(m.set)}`, show(m.set * rate / 100), 'Cash from calls a setter booked')}${tile(`${SELF_RATE}% of ${usdShort(m.own)}`, show(m.own * SELF_RATE / 100), 'Cash from calls they set themselves: no setter on the call')}</div>
+      <div class="earn pace" title="Commission by the end of the month at this rate"><p>On pace for</p><b class="num">${show(m.pay / +t.slice(8) * C.daysInMonth(t))}</b></div></section>`;
   }
   let period = 'Past 7 days', custom = null; // custom: [from, to]
   clientPages.scorecards = (o) => {
