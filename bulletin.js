@@ -168,7 +168,7 @@ function eod(d, was, ask) {
   const loose = d.calls.filter((c) => c.date === C.addDays(d.today, 1) && !OFF.includes(c.outcome) && !handed(c)), off = t.cancelled + t.rescheduled;
   const reps = setters(d).map((p) => { const k = progress(d, p); return { p, k, x: st('setter', p.name), hit: k.filter((y) => y.hit).length }; });
   const closers = sole(d.team.filter((p) => p.role === 'closer').map((p) => ({ p, x: st('closer', p.name) })), t.cash);
-  const pace = d.monthGoal > 0 ? M.pace(mtd.cash, d.monthGoal, d.today, C.daysInMonth(d.today)) : null, aov = mtd.deals ? mtd.worth / mtd.deals : 0;
+  const pace = d.monthGoal > 0 ? M.pace(mtd.cash + (d.adjust?.[d.today.slice(0, 7)]?.['team|cash'] || 0), d.monthGoal, d.today, C.daysInMonth(d.today)) : null, aov = mtd.deals ? mtd.worth / mtd.deals : 0;
   const some = (list) => list.slice(0, 8).map((c) => P.name(c.prospect)).join(', ') + (list.length > 8 ? ` and ${list.length - 8} more` : '');
 
   const focus = [];

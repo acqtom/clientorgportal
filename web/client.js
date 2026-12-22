@@ -260,15 +260,28 @@
     const t = today(), goal = cfg(o.id).monthGoal, name = day(t, { month: 'long' }), admin = !document.body.classList.contains('member');
     const edit = (label, c) => (admin ? `<button class="${c}" data-act="monthgoal" data-offer="${o.id}">${label}</button>` : '');
     if (!(goal > 0)) return `<section class="card pad mb"><div class="row"><div><h2 class="blue">${name} target</h2><p class="mute">${admin ? 'Set how much cash you want to collect this month to see your run rate and what you need each day.' : 'No target has been set for this month yet.'}</p></div>${edit('Set monthly target', 'pill main')}</div></section>`;
-    const s = C.stats(callsFor(o.id), t.slice(0, 8) + '01', t), p = M.pace(s.cash, goal, t, C.daysInMonth(t)), aov = s.deals ? s.worth / s.deals : 0, money = (n) => usdShort(Math.round(n)), up = (n) => usdShort(Math.ceil(n));
+    const s = C.stats(callsFor(o.id), t.slice(0, 8) + '01', t), extra = extraCash(o.id, t), p = M.pace(s.cash + extra, goal, t, C.daysInMonth(t)), aov = s.deals ? s.worth / s.deals : 0, money = (n) => usdShort(Math.round(n)), up = (n) => usdShort(Math.ceil(n));
     const good = p.on || !p.rest, sales = aov ? Math.ceil(p.rest / aov) : 0, days = p.left === 1 ? 'for 1 more day' : `for the next ${p.left} days`;
     const tile = (label, v, note) => `<div><p>${label}</p><b class="num">${v}</b><small class="mute">${note}</small></div>`;
     const say = !p.rest ? 'You’ve hit this month’s target.' : `${p.left ? `Collect <b>${up(p.need)} a day</b> ${days} to reach ${money(goal)}.` : `It’s the last day, with <b>${up(p.rest)}</b> to go.`}${sales ? ` That’s about ${sales} more ${sales === 1 ? 'sale' : 'sales'} at ${money(aov)} each.` : ''}`;
-    return `<section class="card pad mb"><div class="row"><h2 class="blue">${name} target <span class="tag ${good ? 'ok' : 'bad'}">${!p.rest ? 'Target hit' : good ? 'On track' : 'Off track'}</span></h2>${edit('Edit target', 'quiet')}</div>
-      <div class="month"><b class="num">${money(p.cash)}</b><span class="mute">of ${money(goal)} · day ${p.n} of ${p.days}</span></div>
+    return `<section class="card pad mb"><div class="row"><h2 class="blue">${name} target <span class="tag ${good ? 'ok' : 'bad'}">${!p.rest ? 'Target hit' : good ? 'On track' : 'Off track'}</span></h2><span class="ends">${admin ? `<button class="quiet" data-act="extracash" data-offer="${o.id}">Edit cash</button>` : ''}${edit('Edit target', 'quiet')}</span></div>
+      <div class="month"><b class="num">${money(p.cash)}</b><span class="mute">of ${money(goal)} · day ${p.n} of ${p.days}${extra ? ` · ${extra > 0 ? 'includes' : 'less'} ${money(Math.abs(extra))} ${extra > 0 ? 'added' : 'taken off'} by hand` : ''}</span></div>
       <div class="track aim wide ${good ? 'hit' : ''}" role="progressbar" aria-label="Cash collected against the monthly target" aria-valuenow="${Math.min(100, Math.floor(p.share))}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, p.share)}%"></i><u style="left:${p.through}%" title="Where today should be"></u></div>
       <div class="tally paces">${tile('Daily run rate', money(p.run), 'average so far')}${tile('On pace for', money(p.projected), 'by the end of the month')}${tile(p.short > 0 ? 'Behind by' : 'Ahead by', money(Math.abs(p.short)), 'compared with today’s share')}${tile('Needed a day', up(p.need), p.left ? days : 'today')}</div><p class="gapt">${say}</p></section>`;
   }
+  // Cash that came in somewhere the portal can't see, like Wise, Revolut or a bank transfer. It's kept as the difference
+  // from what the portal counted, for this month only, so new payments keep adding on top.
+  const extraCash = (id, t) => cfg(id).adjust?.[t.slice(0, 7)]?.['team|cash'] || 0;
+  ACT.extracash = (d) => {
+    const t = today(), month = t.slice(0, 7), real = C.stats(callsFor(d.offer), t.slice(0, 8) + '01', t).cash, extra = extraCash(d.offer, t), name = day(t, { month: 'long' });
+    openDialog(`Cash collected in ${name}`, `<p class="mute wide">Add cash that came in somewhere else, like Wise, Revolut or a bank transfer, by typing the right total. New payments keep adding on top. Empty the box to go back to what the portal counted.</p><label class="wide">Cash collected ($)<input name="cash" inputmode="decimal" value="${Math.round((real + extra) * 100) / 100}" autofocus><small class="mute">Counted by the portal: ${usdShort(real)}</small></label>`, (f) => {
+      const raw = String(f.get('cash') || '').trim(), n = amount(raw); if (raw && n == null) return 'Enter an amount of 0 or more.';
+      const delta = raw ? Math.round((n - real) * 100) / 100 : 0, all = { ...(cfg(d.offer).adjust || {}) }, now = { ...(all[month] || {}) };
+      if (delta) now['team|cash'] = delta; else delete now['team|cash'];
+      if (Object.keys(now).length) all[month] = now; else delete all[month];
+      setCfg(d.offer, { adjust: all }); render();
+    }, '', 'Save');
+  };
   ACT.monthgoal = (d) => openDialog('Monthly target', `<p class="mute wide">Cash to collect each month. It stays the same every month until you change it.</p><label class="wide">Monthly target ($)<input name="goal" inputmode="decimal" value="${cfg(d.offer).monthGoal || ''}" placeholder="50,000" autofocus></label>`, (f) => {
     const raw = f.get('goal').trim(), n = amount(raw); if (raw && !(n > 0)) return 'Enter an amount above 0, or leave it empty for no target.';
     setCfg(d.offer, { monthGoal: raw ? n : 0 }); render();
