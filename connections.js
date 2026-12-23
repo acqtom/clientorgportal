@@ -183,7 +183,9 @@ async function handoffPost(offer, call) {
   const closer = call.closer && team.find((p) => p.name === call.closer);
   // A manual handoff carries the setter's own pre-call checks. Otherwise they're the setter's "on the call" steps on Today.
   const h = call.handoff, own = Array.isArray(h.precall) ? h.precall.filter((x) => Array.isArray(x) && typeof x[0] === 'string').map(([l, on]) => [l.slice(0, 80), !!on]) : null;
-  const checks = own || (await stepsFor(offer)).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
+  // Sending it ticks Groupchat and Handoff, so the card shows them ticked.
+  const steps = await stepsFor(offer), done = { ...call, checks: STEPS.afterHandoff(call, steps) || call.checks };
+  const checks = own || steps.filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(done, `${who}:${label}`)]);
   const money = h.money > 0 ? (h.pitch ? `${h.money}/10 · ${String(h.pitch).slice(0, 120)}` : h.money) : 0;
   return { name: call.prospect || 'New lead', closer: call.closer, closerId: closer?.discord || '', closerSlack: closer?.slack || '', setter: call.setter, phone: call.phone, when: `${shortDay(call.date)}${call.time ? ' · ' + clock(call.time) + ' ET' : ''}`,
     checks, money, heat: h.heat || 0, setOn: ['Phone', 'Text'].includes(h.setOn) ? h.setOn : h.auto ? 'Phone' : '', bucket: typeof h.bucket === 'string' ? h.bucket.slice(0, 80) : '', answers: Object.entries(h.answers) };
