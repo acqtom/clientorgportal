@@ -230,7 +230,7 @@ async function sync(u, b) {
 // fresh: every service has been read in the last 20 minutes, so a daily post has the whole day in it. force: post with what there is.
 async function brief(q, offer, extra, force) {
   const now = Date.now(), today = dayOf(now), client = await q.one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer); if (!client) return null;
-  const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3)=$3)) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal', 'teamGoals', 'adjust', 'steps', 'checks'].map((k) => `${offer}|${k}`), today);
+  const rows = await q.all("SELECT kind, id, value FROM items WHERE offer=$1 AND (kind IN ('calls','payments') OR (kind='settings' AND id=ANY($2::text[])) OR (kind='entries' AND split_part(id,'|',3) IN ($3,'goal'))) ORDER BY seq", offer, ['daily', 'payers', 'monthGoal', 'teamGoals', 'adjust', 'steps', 'checks'].map((k) => `${offer}|${k}`), today);
   const of = (kind) => rows.filter((r) => r.kind === kind), set = (k) => { const r = of('settings').find((x) => x.id === `${offer}|${k}`); return r && JSON.parse(r.value); };
   const calls = of('calls').map((r) => C.normalise(JSON.parse(r.value))), on = (await q.all('SELECT service FROM connections WHERE offer=$1 AND ready', offer)).map((x) => x.service).filter(isPay);
   const read = (await q.all('SELECT service, synced, state, error FROM connections WHERE offer=$1', offer)).filter((x) => Object.hasOwn(SERVICES, x.service) && !SERVICES[x.service].push);

@@ -25,7 +25,7 @@ test('wins: closes and full KPIs, once each', () => {
 
 test('leaderboard: new leader, the evening table, and last month’s winner', () => {
   const d = (hour, o) => data([call('a', { payments: paid(900) })], { hour, ...o }), s0 = base('discordboard', data([])), lead = B.discordboard(d(12), s0); assert.match(lead.text, /early lead/);
-  assert.equal(B.discordboard(d(18), lead.state).text, ''); const night = B.discordboard(d(19), lead.state); assert.match(night.text, /December · 11 days left/); assert.match(night.text, /🥇 \*\*Kim\*\* · \$900/); assert.equal(B.discordboard(d(20), night.state).text, '');
+  assert.equal(B.discordboard(d(18), lead.state).text, ''); const night = B.discordboard(d(19), lead.state); assert.match(night.text, /December · 11 days left/); assert.match(night.text, /🥇 \*\*Kim\*\* · \$90 commission\n/); assert.doesNotMatch(night.text, /unit/); assert.equal(B.discordboard(d(20), night.state).text, '');
   assert.match(B.discordboard(d(1, { today: '2027-01-01' }), night.state).text, /December winner:\*\* <@123456789012345678> with \$900 collected/); assert.match(B.discordboard(d(9), {}, true).text, /Setter leaderboard/);
 });
 
@@ -77,9 +77,15 @@ test('a lone closer gets all the cash, and two closers only their own', () => {
   for (const [k, one, own] of [['discordeod', /Ben\*\* .*close rate · \$1,400/, /Ben\*\* .*close rate · \$1,000/], ['discordboard', /Ben\*\* · \$1,400/, /Ben\*\* · \$1,000/]]) { assert.match(B[k](data(calls), {}, true).text, one); assert.match(B[k](data(calls, { team: two }), {}, true).text, own); }
 });
 
+test('leaderboard: a closer with a commission % shows commission and how far to their goal', () => {
+  const d = data([call('a', { outcome: 'Closed', payments: paid(1000) })], { hour: 19 }); d.team = d.team.map((p) => (p.role === 'closer' ? { ...p, rate: 10 } : p));
+  const name = d.team.find((p) => p.role === 'closer').name; assert.match(B.discordboard(d, {}, true).text, new RegExp(name + '\\*\\* · \\$100 commission$', 'm'));
+  d.entries = { ...d.entries, [`${d.offer}|${name}|goal|commission`]: 400 }; assert.match(B.discordboard(d, {}, true).text, /\$100 commission · 25% of \$400 goal$/m);
+});
+
 test('leaderboard: touch-ups from the Scorecards page add on top of the calls', () => {
   const d = data([call('a', { payments: paid(900) })], { hour: 19, adjust: { '2026-12': { 'setter|Lou': { cash: 1500, closes: 2 }, 'setter|Kim': { cash: -100 } } } });
-  const text = B.discordboard(d, {}, true).text; assert.match(text, /🥇 \*\*Lou\*\* · \$1,500 · 2 units/); assert.match(text, /🥈 \*\*Kim\*\* · \$800/);
+  const text = B.discordboard(d, {}, true).text; assert.match(text, /🥇 \*\*Lou\*\* · \$150 commission/); assert.match(text, /🥈 \*\*Kim\*\* · \$80 commission/);
   assert.equal(M.race(['Kim'], d.sales, '2026-12-01', T, require('../web/calc.js').stats, 'setter', { Kim: { cash: 50 } })[0].s.cash, 950);
 });
 

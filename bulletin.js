@@ -171,18 +171,21 @@ function wins(d, was) {
 function board(d, was, ask) {
   const P = people(d), list = race(d), top = list[0]?.s.cash > 0 ? list[0].p : '', first = month(d), due = d.hour >= 19 && d.fresh !== false && was.day !== d.today, parts = [];
   const now = { base: 1, month: first, leader: top, day: due ? d.today : was.day || '' };
-  const name = (x) => day(x, { month: 'long' }), left = C.span(d.today, C.addMonths(first, 1)) - 2, units = (x) => s(x.closes, 'unit');
+  const name = (x) => day(x, { month: 'long' }), left = C.span(d.today, C.addMonths(first, 1)) - 2;
   if (was.base && was.month !== first) { const from = C.addMonths(first, -1), [w] = race(d, from, C.addDays(first, -1)); if (w?.s.cash > 0) parts.push(`🏆 **${name(from)} winner:** ${P.tag(w.p)} with ${usd(w.s.cash)} collected. That’s the ${usd(M.PRIZE)}! Everyone starts from zero today.`); }
   // The leader's commission, when they have a commission %. Without one, their cash.
   const rate = setters(d).find((p) => p.name === top)?.rate, worth = top && (rate ? `${usd(list[0].s.cash * rate / 100)} in commission` : usd(list[0].s.cash));
   if (was.base && top && top !== was.leader) parts.push(was.leader ? `🔥 ${P.tag(top)} just took **first place** from ${P.name(was.leader)}, with ${worth} this month.` : `🔥 ${P.tag(top)} takes the early lead in the ${usd(M.PRIZE)} race, with ${worth}.`);
   if (ask || (was.base && due)) {
+    // Commission, not cash: from each person's commission %. Someone with no % set shows their cash, so the table still reads.
+    const pay = commissions(d), earned = (role, who, cash) => (pay[`${role}|${who}`] ? `${usd(pay[`${role}|${who}`].pay)} commission` : `${usd(cash)} collected`);
+    const aim = (who) => { const goal = d.entries?.[`${d.offer}|${who}|goal|commission`], got = pay['closer|' + who]?.pay; return goal > 0 && got != null ? ` · ${Math.floor(got / goal * 100)}% of ${usd(goal)} goal` : ''; };
     const closers = sole(M.race(d.team.filter((p) => p.role === 'closer').map((p) => p.name), d.sales, first, d.today, C.stats, 'closer', fixes(d, first, 'closer')), C.stats(d.sales, first, d.today).cash + Object.values(fixes(d, first, 'closer')).reduce((n, v) => n + v.cash, 0));
     parts.push([`🏆 **Setter leaderboard** · ${name(first)} · ${left ? `${s(left, 'day')} left` : 'last day'}`,
-      ...list.map((x, i) => `${x.s.cash > 0 ? ['🥇', '🥈', '🥉'][i] || `${i + 1}.` : '▫️'} ${P.name(x.p)} · ${usd(x.s.cash)} · ${units(x.s)}`),
+      ...list.map((x, i) => `${x.s.cash > 0 ? ['🥇', '🥈', '🥉'][i] || `${i + 1}.` : '▫️'} ${P.name(x.p)} · ${earned('setter', x.p, x.s.cash)}`),
       top ? `First place on the last day wins **${usd(M.PRIZE)} cash**.` : `Nobody has cash in yet. The first one in leads the **${usd(M.PRIZE)}** race.`,
       ...(setters(d).length ? ['', '🎯 **Today’s KPIs**', ...setters(d).map((p) => { const k = progress(d, p), n = k.filter((x) => x.hit).length; return `${k.length && n === k.length ? '✅' : '▫️'} ${P.name(p.name)} · ${n} of ${k.length} · ${k.map((x) => x.text).join(', ')}`; })] : []),
-      ...(closers.length ? ['', '🤝 **Closers this month**', ...closers.map((x) => `${P.name(x.p)} · ${usd(x.cash ?? x.s.cash)} · ${units(x.s)}`)] : [])].join('\n'));
+      ...(closers.length ? ['', '🤝 **Closers this month**', ...closers.map((x) => `${P.name(x.p)} · ${earned('closer', x.p, x.cash ?? x.s.cash)}${aim(x.p)}`)] : [])].join('\n'));
   }
   return { state: now, text: parts.join('\n\n'), users: [...P.users] };
 }
