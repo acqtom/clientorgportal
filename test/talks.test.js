@@ -13,10 +13,11 @@ test('talks: the newest setter call with that person comes first, even one after
   assert.deepEqual(talksFor(b, { prospect: 'Ana', phone: '+61 410 111 222', email: '' }).map(([k]) => k), ['talk:triage', 'talk:old']);
 });
 
-test('talks: with no email or phone match, a full name finds them, but only when one person has it', () => {
-  const b = box({ a: { at: 2, by: 'Sam', name: 'Ana  Test', email: 'ana@x.co', phone: '' }, c: { at: 3, by: 'Kim', name: 'Cy Lee', email: 'cy@x.co', phone: '' } });
-  assert.deepEqual(talksFor(b, { prospect: 'ana test', email: 'other@x.co', phone: '' }).map(([k]) => k), ['talk:a']);
-  assert.deepEqual(talksFor(b, { prospect: 'Ana', email: '', phone: '' }), [], 'a first name alone is not enough');
-  b.known.set('talk:d', { at: 4, by: 'Kim', name: 'Ana Test', email: 'ana2@x.co', phone: '' });
-  assert.deepEqual(talksFor(b, { prospect: 'Ana Test', email: '', phone: '' }), [], 'two different people with that name');
+test('talks: any one of email, phone or full name is enough', () => {
+  const b = box({ a: { at: 2, by: 'Sam', name: 'Ana Maria Test', email: 'ana@x.co', phone: '+61410111222' }, c: { at: 3, by: 'Kim', name: 'Cy Lee', email: 'cy@x.co', phone: '' } });
+  const hit = (call) => talksFor(b, { email: '', phone: '', prospect: '', ...call }).map(([k]) => k);
+  assert.deepEqual(hit({ prospect: 'ana test', email: 'other@x.co', phone: '0499000000' }), ['talk:a'], 'name only');
+  assert.deepEqual(hit({ prospect: 'Someone Else', email: 'ANA@x.co' }), ['talk:a'], 'email only');
+  assert.deepEqual(hit({ prospect: 'A', phone: '0410 111 222' }), ['talk:a'], 'phone only');
+  assert.deepEqual(hit({ prospect: 'Ana' }), [], 'a first name alone is not enough');
 });

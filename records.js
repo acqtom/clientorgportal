@@ -9,15 +9,12 @@ const blank = (v) => v == null || v === '';
 // The last 9 digits, so a local number (0410 …) and the same number with its country code (+61 410 …) match.
 const nine = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
 const same = (a, b) => { const x = low(a.email), p = nine(a.phone); return (!!x && x === low(b.email)) || (!!p && p === nine(b.phone)); };
-// A full name, for matching when email and phone don't: lower case, single spaces, at least two words.
-const fullName = (v) => { const n = low(v).replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim(); return n.includes(' ') ? n : ''; };
-// The setter calls with this person, newest first: by email or phone, else by full name when only one person in the calls has it.
+// A name as first and last word, lower case, so "Ana Test", "ana test" and "Ana Maria Test" are the same. One word isn't enough.
+const fullName = (v) => { const w = low(v).replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w.at(-1)}` : ''; };
+// The setter calls with this person, newest first. Any one of email, phone or full name is enough: they don't all have to match.
 function talksFor(b, call) {
-  const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).sort((x, y) => y[1].at - x[1].at), by = talks.filter(([, v]) => same(v, call));
-  if (by.length) return by;
-  const n = fullName(call.prospect); if (!n) return [];
-  const named = talks.filter(([, v]) => fullName(v.name) === n), people = new Set(named.map(([, v]) => low(v.email) || nine(v.phone) || v.name));
-  return people.size === 1 ? named : [];
+  const n = fullName(call.prospect);
+  return [...b.known].filter(([k, v]) => k.startsWith('talk:') && (same(v, call) || (!!n && fullName(v.name) === n))).sort((x, y) => y[1].at - x[1].at);
 }
 const took = (c) => !['No-Show', 'Cancelled', 'Rescheduled'].includes(c.outcome);
 const newId = (service, ref) => `${service}-${crypto.createHash('sha256').update(String(ref)).digest('hex').slice(0, 20)}`;
