@@ -144,6 +144,7 @@ const signedIn = {
   dna(b, req, res, u) { return connections.dna(u, b); },
   handoff(b, req, res, u) { return connections.handoff(u, b); },
   autohand(b, req, res, u) { return connections.autoHand(u, b); },
+  readhand(b, req, res, u) { return connections.readHand(u, b); },
   async password(b, req, res, u) {
     await countTry('pw|' + u.id);
     need(await checkPassword(String(b.current || '').slice(0, 200), u.password), 'Your current password isn’t right.', 403);
@@ -201,7 +202,7 @@ const prepare = () => (setup ??= (async () => {
 })().catch((e) => { setup = null; throw e; }));
 
 const PUBLIC = { '/track.js': 'track.js', '/login': 'login.html', '/login.js': 'login.js', '/theme.js': 'theme.js', '/styles.css': 'styles.css', '/assets/logo-icon.png': 'assets/logo-icon.png', '/assets/mentem-mark.png': 'assets/mentem-mark.png' };
-const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'steps', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles', 'dna'].map((n) => [`/${n}.js`, `${n}.js`])) };
+const PRIVATE = { '/': 'index.html', ...Object.fromEntries(['config', 'questions', 'steps', 'calc', 'metrics', 'app', 'client', 'funnel', 'people', 'reflect', 'huddles', 'dna', 'manual'].map((n) => [`/${n}.js`, `${n}.js`])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const read = (req, max) => new Promise((done, fail) => {
   const parts = []; let size = 0;

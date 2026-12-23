@@ -99,19 +99,18 @@ async function handNext(c, s, ctx, at) {
     for (const [ref, t] of records.talksFor(b, call).slice(0, 3)) {
       const was = b.known.get('hand:' + call.id); if (was?.talk === ref && (was.done || was.tries >= TRIES)) break; // read already, with nothing to say
       const transcript = await s.transcript(ctx, ref.slice(5)); if (transcript.length < ENOUGH) continue;
-      const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
-      const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
-      return { hand: { call: call.id, talk: ref, answers: read?.answers, money: read?.money, heat: read?.heat }, next: { ...at, after: call.id } };
+      const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, transcript, ...(await formOf(c.offer)) }); await claudeWorks();
+      return { hand: { call: call.id, talk: ref, answers: read?.answers, money: read?.money, heat: read?.heat, pitch: read?.pitch, bucket: read?.bucket }, next: { ...at, after: call.id } };
     }
   }
   return { next: null };
 }
 const QUESTIONS = require('./web/questions.js'), TRIES = 3;
-async function saveHandoff(q, c, { call: id, talk, answers, money, heat }) {
+async function saveHandoff(q, c, { call: id, talk, answers, money, heat, pitch, bucket }) {
   // A read that came back empty is tried again on later passes, up to TRIES times, in case Claude was busy or declined once.
   const b = await records.open(q, c.offer, c.service), call = b.calls.get(id), ok = !!(answers && Object.keys(answers).length), was = b.known.get('hand:' + id);
   b.known.set('hand:' + id, ok ? { talk, done: true } : { talk, tries: (was?.talk === talk ? was.tries || 0 : 0) + 1 });
-  if (call && !call.handoff && ok) { call.handoff = { answers, ...(money ? { money } : {}), ...(heat ? { heat } : {}), sent: false, auto: true }; b.touch('calls', id); }
+  if (call && !call.handoff && ok) { call.handoff = { answers, ...(money ? { money } : {}), ...(heat ? { heat } : {}), ...(pitch ? { pitch } : {}), ...(bucket ? { bucket } : {}), sent: false, auto: true }; b.touch('calls', id); }
   return b.save();
 }
 
@@ -182,9 +181,12 @@ const shortDay = (d) => new Intl.DateTimeFormat('en-US', { weekday: 'short', mon
 async function handoffPost(offer, call) {
   const client = await one("SELECT value FROM items WHERE kind='clients' AND id=$1", offer), team = client ? JSON.parse(client.value).team || [] : [];
   const closer = call.closer && team.find((p) => p.name === call.closer);
-  const checks = (await stepsFor(offer)).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
+  // A manual handoff carries the setter's own pre-call checks. Otherwise they're the setter's "on the call" steps on Today.
+  const h = call.handoff, own = Array.isArray(h.precall) ? h.precall.filter((x) => Array.isArray(x) && typeof x[0] === 'string').map(([l, on]) => [l.slice(0, 80), !!on]) : null;
+  const checks = own || (await stepsFor(offer)).filter(([who, , when]) => who === 'setter' && (!when || /on the call/i.test(when))).map(([who, label]) => [label, STEPS.ticked(call, `${who}:${label}`)]);
+  const money = h.money > 0 ? (h.pitch ? `${h.money}/10 · ${String(h.pitch).slice(0, 120)}` : h.money) : 0;
   return { name: call.prospect || 'New lead', closer: call.closer, closerId: closer?.discord || '', closerSlack: closer?.slack || '', setter: call.setter, phone: call.phone, when: `${shortDay(call.date)}${call.time ? ' · ' + clock(call.time) + ' ET' : ''}`,
-    checks, money: call.handoff.money || 0, heat: call.handoff.heat || 0, setOn: call.handoff.auto ? 'Phone' : '', answers: Object.entries(call.handoff.answers) };
+    checks, money, heat: h.heat || 0, setOn: ['Phone', 'Text'].includes(h.setOn) ? h.setOn : h.auto ? 'Phone' : '', bucket: typeof h.bucket === 'string' ? h.bucket.slice(0, 80) : '', answers: Object.entries(h.answers) };
 }
 const STEPS = require('./web/steps.js');
 const stepsFor = async (offer) => STEPS.stepsOf(Object.fromEntries((await all("SELECT id, value FROM items WHERE kind='settings' AND id=ANY($1::text[])", [`${offer}|steps`, `${offer}|checks`])).map((r) => [r.id.slice(offer.length + 1), JSON.parse(r.value)])));
@@ -207,33 +209,47 @@ async function handoff(u, b) {
   const sent = await post(row.offer, String(b.id), true); need(sent.length, 'Write the handoff and connect Slack or Discord first.'); return { sent };
 }
 
-// Handoffs → "Write from setter call": the automatic handoff for one call, right now. When it can't, it says why in plain words.
-async function autoHand(u, b) {
-  const row = await one("SELECT offer FROM items WHERE kind='calls' AND id=$1", String(b.id)); need(row && (u.owner || u.offers.includes(row.offer)), 'Not found.', 404); need(secret(), NOT_SET, 503);
-  const id = String(b.id), key = await claudeKey(); need(key, 'Connect Claude on Integrations first.');
-  const crms = (await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('ghl','close') AND ready", row.offer)); need(crms.length, 'Connect GoHighLevel or Close on Integrations first.');
-  let found = 0, short = 0, empty = 0, prospect = '';
+// The questions and buckets a client's handoffs use.
+const formOf = async (offer) => { const rows = new Map((await all("SELECT id, value FROM items WHERE kind='settings' AND id=ANY($1::text[])", [`${offer}|questions`, `${offer}|buckets`])).map((r) => [r.id.slice(offer.length + 1), JSON.parse(r.value)])); return { questions: rows.get('questions') || QUESTIONS, buckets: rows.get('buckets') || QUESTIONS.BUCKETS }; };
+// The setter's call with this person, with a transcript worth reading: one the minute-by-minute read has seen, or any answered call the CRM has with them.
+// When there isn't one, it says why in plain words.
+async function setterCall(offer, id) {
+  const crms = (await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('ghl','close') AND ready", offer)); need(crms.length, 'Connect GoHighLevel or Close on Integrations first.');
+  let found = 0, short = 0, prospect = '';
   for (const c of crms) {
     const s = SERVICES[c.service], ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} }, rb = await records.open(direct, c.offer, c.service), call = rb.calls.get(id);
-    if (!call) continue; prospect = call.prospect; need(!call.handoff, 'This call already has a handoff. Use Send again to post it.'); ctx.known = rb.known;
-    // Calls already seen by the minute-by-minute read, then any answered call the CRM has with them (two weeks before the call, up to now).
+    if (!call) continue; prospect = call.prospect; ctx.known = rb.known;
     const seen = records.talksFor(rb, call).map(([ref, t]) => ({ ref, at: t.at, by: t.by }));
     if (s.dialled && (call.email || call.phone)) for (const d of (await s.dialled(ctx, call)).dials) if (d.id && d.answered && d.secs >= 60 && !seen.some((x) => x.ref === 'talk:' + d.id)) seen.push({ ref: 'talk:' + d.id, at: d.at, by: records.rep(rb.team, d.user)?.name || d.user.name || '' });
     found += seen.length;
-    for (const t of seen.sort((x, y) => y.at - x.at).slice(0, 4)) {
-      const transcript = await s.transcript(ctx, t.ref.slice(5)); if (transcript.length < ENOUGH) { short++; continue; }
-      const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
-      const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
-      if (!read || !Object.keys(read.answers).length) { empty++; continue; }
-      await saveHandoff(direct, c, { call: id, talk: t.ref, ...read });
-      let posted = [], problem = ''; try { posted = await post(c.offer, id); } catch (e) { if (!(e instanceof Stop)) throw e; problem = e.message; }
-      return { ok: true, from: t.by, posted, problem };
-    }
+    for (const t of seen.sort((x, y) => y.at - x.at).slice(0, 4)) { const transcript = await s.transcript(ctx, t.ref.slice(5)); if (transcript.length >= ENOUGH) return { c, call, transcript, talk: t.ref, by: t.by }; short++; }
   }
   const who = prospect || 'this person', crm = crms.map((c) => SERVICES[c.service].name).join(' or ');
   need(found, `No call with ${who} found in ${crm}. It looks for their email, phone or full name, and needs an answered call of a minute or more.`);
-  need(short < found, `Found ${found === 1 ? 'a call' : found + ' calls'} with ${who}, but ${crm} has no transcript for ${found === 1 ? 'it' : 'them'}. Check that call recording and transcription are on in ${crm}.`);
-  need(false, `Claude read the call with ${who} but found nothing to write. Try again, or write it by hand.`);
+  need(false, `Found ${found === 1 ? 'a call' : found + ' calls'} with ${who}, but ${crm} has no transcript for ${found === 1 ? 'it' : 'them'}. Check that call recording and transcription are on in ${crm}.`);
+}
+const callOf = async (u, id) => { const row = await one("SELECT offer, value FROM items WHERE kind='calls' AND id=$1", String(id)); need(row && (u.owner || u.offers.includes(row.offer)), 'Not found.', 404); return { offer: row.offer, call: JSON.parse(row.value) }; };
+// Handoffs → "Write from setter call": the automatic handoff for one call, right now.
+async function autoHand(u, b) {
+  const id = String(b.id), { offer, call } = await callOf(u, id); need(secret(), NOT_SET, 503); need(!call.handoff, 'This call already has a handoff. Use Send again to post it.');
+  const key = await claudeKey(); need(key, 'Connect Claude on Integrations first.');
+  const t = await setterCall(offer, id), form = await formOf(offer);
+  const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, transcript: t.transcript, ...form }); await claudeWorks();
+  need(read && Object.keys(read.answers).length, `Claude read the call with ${call.prospect || 'them'} but found nothing to write. Try again, or write it by hand.`);
+  await saveHandoff(direct, t.c, { call: id, talk: t.talk, ...read });
+  let posted = [], problem = ''; try { posted = await post(offer, id); } catch (e) { if (!(e instanceof Stop)) throw e; problem = e.message; }
+  return { ok: true, from: t.by, posted, problem };
+}
+// Manual handoff: fill the form from a transcript someone drops in, or from the setter's call in the CRM. Nothing is saved: the form is.
+async function readHand(u, b) {
+  const id = String(b.id), { offer, call } = await callOf(u, id); need(secret(), NOT_SET, 503);
+  const key = await claudeKey(); need(key, 'Connect Claude on Integrations first.');
+  const given = typeof b.transcript === 'string' ? b.transcript.trim().slice(0, 200000) : '';
+  if (b.transcript != null) need(given.length >= ENOUGH, 'That transcript is too short to read. Drop the whole call.');
+  const t = given ? { transcript: given, by: String(b.setter || '').slice(0, 80) } : await setterCall(offer, id);
+  const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, transcript: t.transcript, ...(await formOf(offer)) }); await claudeWorks();
+  need(read && Object.keys(read.answers).length, 'Claude read the call but found nothing to write. Fill it in by hand.');
+  return { ...read, from: t.by || '' };
 }
 
 // ---------- what the portal calls ----------
@@ -453,4 +469,4 @@ async function dailyDna() {
   const due = (await all("SELECT id FROM items WHERE kind='clients'")).map((r) => r.id).filter((o) => !(at.get(o) > Date.now() - 20 * 36e5)).sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0));
   for (const o of due) { try { return await profile(o); } catch (e) { if (!(e instanceof Stop) || e.status !== 400) throw e; } }
 }
-module.exports = { alerts, dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, autoHand, announce, announceNow, tick, isSetUp: () => !!secret() };
+module.exports = { alerts, dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, autoHand, readHand, announce, announceNow, tick, isSetUp: () => !!secret() };

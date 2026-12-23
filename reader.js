@@ -55,19 +55,21 @@ const outcome = (key, { title, closer, prospect, transcript }) => ask(key,
   { sales_call: { type: 'boolean' }, outcome: { type: 'string', enum: ['Closed', '2nd Call', 'Disqualified', 'No-Show', 'No Close', 'Unclear'] }, offer_made: { type: 'boolean' }, deal_value: { type: 'number' }, plan: { type: 'string', enum: ['full', 'plan', 'deposit', 'none'] }, summary: { type: 'string' }, lead: LEAD });
 
 // Fills in the client's handoff form from the setter's call, and scores the lead. Questions the call didn't answer are left out.
-async function handoff(key, { prospect, setter, questions, transcript }) {
+async function handoff(key, { prospect, setter, questions, transcript, buckets = [] }) {
   const r = await ask(key,
     `A setter spoke to a prospect and booked them in with a closer. Fill in the handoff form so the closer is ready. ${SAFE}
 Answer each question in two to four short, plain sentences, using only what was said. Keep the prospect's own words for goals, problems and objections, and keep exact numbers and currencies. If the call doesn't answer a question, return an empty string for it. Never guess.
 - Red flags are about the sale only: money, commitment, who decides, time, or expectations that don't fit. Never comment on accent, nationality, race, religion, age, gender or anything else about who they are.
 - Additional notes: how much they said they can invest and what that suggests pitching, then anything else the closer should know.
 - money: 1 to 10, how able and willing they sound to pay for the program, from what they said about money. 0 if it never came up.
-- heat: 1 to 10, how keen and ready to start they are. 0 if you can't tell.`,
-    `Prospect: ${prospect || 'unknown'}\nSetter: ${setter || 'unknown'}\n\nQuestions:\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\n<transcript>\n${transcript}\n</transcript>`,
-    { answers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['question', 'answer'], properties: { question: { type: 'integer', description: 'The question number' }, answer: { type: 'string' } } } }, money: { type: 'integer' }, heat: { type: 'integer' } });
+- heat: 1 to 10, how keen and ready to start they are. 0 if you can't tell.
+- pitch: a few words on what to pitch them, from what they can invest, like "full pay in full" or "payment plan". Empty if money never came up.
+- bucket: the number of the lead bucket below they fit best, or 0 if none fits or you can't tell.`,
+    `Prospect: ${prospect || 'unknown'}\nSetter: ${setter || 'unknown'}\n\nQuestions:\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nLead buckets:\n${buckets.map((b, i) => `${i + 1}. ${b}`).join('\n') || 'None.'}\n\n<transcript>\n${transcript}\n</transcript>`,
+    { answers: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['question', 'answer'], properties: { question: { type: 'integer', description: 'The question number' }, answer: { type: 'string' } } } }, money: { type: 'integer' }, heat: { type: 'integer' }, pitch: { type: 'string' }, bucket: { type: 'integer' } });
   if (!r) return null;
   const score = (n) => (Number.isInteger(n) && n >= 1 && n <= 10 ? n : 0);
-  return { answers: Object.fromEntries(r.answers.map((a) => [questions[a.question - 1], String(a.answer).trim()]).filter(([q, a]) => q && a)), money: score(r.money), heat: score(r.heat) };
+  return { answers: Object.fromEntries(r.answers.map((a) => [questions[a.question - 1], String(a.answer).trim()]).filter(([q, a]) => q && a)), money: score(r.money), heat: score(r.heat), pitch: String(r.pitch || '').trim().slice(0, 120), bucket: buckets[r.bucket - 1] || '' };
 }
 // Lead DNA: who the ads are bringing in, from form answers and what Claude heard on sales calls.
 const theme = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['theme', 'share'], properties: { theme: { type: 'string' }, share: { type: 'integer' } } } };

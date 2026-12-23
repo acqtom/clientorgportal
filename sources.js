@@ -378,6 +378,7 @@ function readiness(h) {
   if (!h.checks.length) return null;
   return open ? { ready: false, head: '⚠️ Not ready yet', sub: `${open} of ${h.checks.length} pre-call ${h.checks.length === 1 ? 'check is' : 'checks are'} still open.` } : { ready: true, head: '✅ Ready to close', sub: 'All pre-call checks passed — green light.' };
 }
+const setIcon = (v) => (/text/i.test(v) ? '💬' : '📞');
 const whoLine = (h, b) => [h.phone && `📞 ${b(h.phone)}`, `🤝 ${h.setter ? `Set by ${b(h.setter)}` : 'Self-set'}`].filter(Boolean).join('  ·  ');
 
 // Only the real Slack and Discord addresses are accepted, so a saved webhook can't point the server anywhere else.
@@ -389,7 +390,7 @@ const slack = {
   post(key, title, text) { const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); return send(this, this.url(key), { text: `*${safe(title)}*\n${safe(text)}` }); },
   handoff(key, h) {
     const safe = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[*_~`]/g, ''), b = (s) => `*${safe(s)}*`, r = readiness(h);
-    const scores = [h.money && `💰 Money read ${b(h.money)}`, h.heat && `🔥 Heat ${b(h.heat + '/10')} ${fires(h.heat)}`, h.setOn && `📡 Set on 📞 ${safe(h.setOn)}`].filter(Boolean).join('  ·  ');
+    const scores = [h.money && `💰 Money read ${b(h.money)}`, h.heat && `🔥 Heat ${b(h.heat + '/10')} ${fires(h.heat)}`, h.setOn && `📡 Set on ${setIcon(h.setOn)} ${safe(h.setOn)}`, h.bucket && `🏷️ ${b(h.bucket)}`].filter(Boolean).join('  ·  ');
     const tag = /^[UW][A-Z0-9]{6,20}$/.test(h.closerSlack || '') ? `<@${h.closerSlack}> ` : '';
     const text = [`${tag}🔥 *New setter handoff — ${safe(h.name)}*`, r && `\n*${r.head}*\n${r.sub}`, '', whoLine(h, b), scores, h.checks.length && h.checks.map(([l, on]) => `${on ? '✅' : '❌'} ${safe(l)}`).join('   '), `📅 *Call:* ${safe(h.when)}${h.closer ? ` with ${safe(h.closer)}` : ''}`,
       ...h.answers.map(([q, a]) => `\n*${iconOf(ICONS, q, '💬')} ${safe(q)}*\n${safe(cut(a, 1500))}`)].filter((x) => x || x === '').join('\n');
@@ -407,7 +408,7 @@ const discord = {
   // One embed, like a card: whether the call is ready, the scores and checks side by side, then what the closer needs to read.
   handoff(key, h) {
     const md = (s) => String(s).replace(/([*_~`|\\])/g, '\\$1').replace(/^(#{1,3} |> |-# )/gm, '\\$1'), b = (s) => `**${md(s)}**`, r = readiness(h), field = (name, value, inline = true) => ({ name: cut(name, 256), value: cut(value || '—', 1024), inline });
-    const fields = [h.money && field('💰 Money Read', String(h.money)), h.heat && field('🔥 Heat Score', `${h.heat}/10 ${fires(h.heat)}`), h.setOn && field('📡 Set On', `📞 ${md(h.setOn)}`),
+    const fields = [h.money && field('💰 Money Read', String(h.money)), h.heat && field('🔥 Heat Score', `${h.heat}/10 ${fires(h.heat)}`), h.setOn && field('📡 Set On', `${setIcon(h.setOn)} ${md(h.setOn)}`), h.bucket && field('🏷️ Lead Bucket', md(h.bucket)),
       field('📅 Call', md(h.when) + (h.closer ? ` with ${md(h.closer)}` : '')), ...h.checks.map(([l, on]) => field(`${iconOf(CHECKS, l, '☑️')} ${l}`, on ? '✅ Yes' : '❌ No'))].filter(Boolean);
     let room = 5200 - fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
     for (const [q, a] of h.answers) { if (fields.length >= 25 || room < 120) break; const f = field(`${iconOf(ICONS, q, '💬')} ${q}`, md(cut(a, Math.min(1000, room - q.length - 10))), false); room -= f.name.length + f.value.length; fields.push(f); }

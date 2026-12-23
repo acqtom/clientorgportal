@@ -182,6 +182,14 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     const bare = (await calls()).find((c) => c.id === ana.id); delete bare.handoff; await save(['calls', ana.id, { ...bare, checks: {} }]); S.posts.length = 0;
     const r = await post('autohand', { id: ana.id }); assert.equal(r.status, 200); assert.deepEqual([r.body.ok, r.body.from, r.body.posted.sort()], [true, 'Alonzo', ['Discord', 'Slack']]); assert.equal(S.posts.length, 2);
     const after = (await calls()).find((c) => c.id === ana.id); assert.deepEqual([after.handoff.answers, after.handoff.sent], [{ 'Why now': 'About $9,000' }, true]); assert.ok(Object.values(after.checks).some(Boolean), 'the checklist is ticked');
+    // Manual handoff: a dropped transcript fills the form, and what's submitted posts with its bucket, set-on and pre-call checks
+    assert.match((await post('readhand', { id: ana.id, transcript: 'too short' })).body.error, /too short/);
+    const read = (await post('readhand', { id: ana.id, transcript: 'Setter: so what is going on? '.repeat(20), setter: 'Alonzo' })).body; assert.deepEqual([read.answers, read.money, read.from], [{ 'Why now': 'About $9,000' }, 7, 'Alonzo']);
+    assert.match(S.asked.at(-1).messages[0].content, /Lead buckets:\n1\. #1 The Burned Skeptic/);
+    await save(['calls', ana.id, { ...after, handoff: { answers: { Pain: 'Stuck' }, money: 8, pitch: 'pay in full', heat: 9, bucket: '#2 The Family Provider', setOn: 'Text', precall: [['Assets watched', true], ['Booking confirmed', false], ['Prospect hyped', true]], sent: false, manual: true } }]); S.posts.length = 0;
+    assert.equal((await post('handoff', { id: ana.id })).status, 200); const m = S.posts.find((p) => p[0].startsWith('/discord'))[1].embeds[0];
+    assert.deepEqual(m.fields.filter((f) => f.inline).map((f) => [f.name, f.value]).slice(0, 4), [['💰 Money Read', '8/10 · pay in full'], ['🔥 Heat Score', '9/10 🔥🔥🔥🔥🔥'], ['📡 Set On', '💬 Text'], ['🏷️ Lead Bucket', '#2 The Family Provider']]);
+    assert.match(m.description, /1 of 3 pre-call checks are still open/); assert.ok(m.fields.some((f) => f.name.endsWith('Booking confirmed') && f.value === '❌ No'));
   });
 
   await t.test('Fathom and Claude: closing calls log themselves', async () => {
