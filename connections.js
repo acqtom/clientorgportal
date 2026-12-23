@@ -92,11 +92,12 @@ async function claimNext(c, s, ctx, at) {
 // The next booked call whose setter call can be turned into a handoff.
 async function handNext(c, s, ctx, at) {
   const key = await claudeKey(); if (!key) return { next: null };
-  const b = await records.open(direct, c.offer, c.service), today = dayOf(Date.now()), talks = [...b.known].filter(([k]) => k.startsWith('talk:')).sort((x, y) => y[1].at - x[1].at);
+  const b = await records.open(direct, c.offer, c.service), today = dayOf(Date.now());
   const due = [...b.calls.values()].filter((x) => !x.outcome && !x.handoff && x.date >= today && x.date <= addDays(today, 14) && x.id > at.after).sort((x, y) => (x.id < y.id ? -1 : 1));
   for (const call of due) {
-    for (const [ref, t] of talks.filter(([, v]) => records.same(v, call)).slice(0, 3)) {
-      if (b.known.get('hand:' + call.id)?.talk === ref) break; // read already, with nothing to say
+    // The setter's newest call with them first. It can be from before the booking or after it, like a triage call days later.
+    for (const [ref, t] of records.talksFor(b, call).slice(0, 3)) {
+      const was = b.known.get('hand:' + call.id); if (was?.talk === ref && (was.done || was.tries >= TRIES)) break; // read already, with nothing to say
       const transcript = await s.transcript(ctx, ref.slice(5)); if (transcript.length < ENOUGH) continue;
       const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
       const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
@@ -105,10 +106,12 @@ async function handNext(c, s, ctx, at) {
   }
   return { next: null };
 }
-const QUESTIONS = require('./web/questions.js');
+const QUESTIONS = require('./web/questions.js'), TRIES = 3;
 async function saveHandoff(q, c, { call: id, talk, answers, money, heat }) {
-  const b = await records.open(q, c.offer, c.service), call = b.calls.get(id); b.known.set('hand:' + id, { talk });
-  if (call && !call.handoff && answers && Object.keys(answers).length) { call.handoff = { answers, ...(money ? { money } : {}), ...(heat ? { heat } : {}), sent: false, auto: true }; b.touch('calls', id); }
+  // A read that came back empty is tried again on later passes, up to TRIES times, in case Claude was busy or declined once.
+  const b = await records.open(q, c.offer, c.service), call = b.calls.get(id), ok = !!(answers && Object.keys(answers).length), was = b.known.get('hand:' + id);
+  b.known.set('hand:' + id, ok ? { talk, done: true } : { talk, tries: (was?.talk === talk ? was.tries || 0 : 0) + 1 });
+  if (call && !call.handoff && ok) { call.handoff = { answers, ...(money ? { money } : {}), ...(heat ? { heat } : {}), sent: false, auto: true }; b.touch('calls', id); }
   return b.save();
 }
 

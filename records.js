@@ -6,7 +6,19 @@ const { dayOf, wall, str, low, tel } = require('./common.js');
 const C = require('./web/calc.js');
 
 const blank = (v) => v == null || v === '';
-const same = (a, b) => { const x = low(a.email), p = tel(a.phone); return (!!x && x === low(b.email)) || (!!p && p === tel(b.phone)); };
+// The last 9 digits, so a local number (0410 …) and the same number with its country code (+61 410 …) match.
+const nine = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; };
+const same = (a, b) => { const x = low(a.email), p = nine(a.phone); return (!!x && x === low(b.email)) || (!!p && p === nine(b.phone)); };
+// A full name, for matching when email and phone don't: lower case, single spaces, at least two words.
+const fullName = (v) => { const n = low(v).replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim(); return n.includes(' ') ? n : ''; };
+// The setter calls with this person, newest first: by email or phone, else by full name when only one person in the calls has it.
+function talksFor(b, call) {
+  const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).sort((x, y) => y[1].at - x[1].at), by = talks.filter(([, v]) => same(v, call));
+  if (by.length) return by;
+  const n = fullName(call.prospect); if (!n) return [];
+  const named = talks.filter(([, v]) => fullName(v.name) === n), people = new Set(named.map(([, v]) => low(v.email) || nine(v.phone) || v.name));
+  return people.size === 1 ? named : [];
+}
 const took = (c) => !['No-Show', 'Cancelled', 'Rescheduled'].includes(c.outcome);
 const newId = (service, ref) => `${service}-${crypto.createHash('sha256').update(String(ref)).digest('hex').slice(0, 20)}`;
 const starts = (c) => `${c.date} ${c.time || '99'}`;
@@ -149,7 +161,7 @@ function crmDay(b, { day, leads, dials }, link, dialer) { // dialer: CloudTalk c
   // Each waiting lead carries when it came in and its page in the CRM. This also fills them in on leads saved before they did.
   for (const [k, v] of b.known) { const x = k.startsWith('lead:') && b.leads.get(v.to); if (x && !x.called && !(x.when && x.link)) { x.when ||= v.at; x.link ||= link(k.slice(5)); b.touch('leads', x.id); } }
   for (const d of out) { const v = b.known.get('lead:' + d.lead); if (!v || v.called) continue; const x = b.leads.get(v.to); if (x && !x.called) { x.called = true; b.touch('leads', x.id); } b.known.set('lead:' + d.lead, { ...v, called: true }); }
-  for (const d of dials) if (d.who && who(d.user)) b.known.set('talk:' + d.id, { at: d.at, by: who(d.user), email: d.who.email, phone: d.who.phone, secs: d.secs });
+  for (const d of dials) if (d.who && who(d.user)) b.known.set('talk:' + d.id, { at: d.at, by: who(d.user), name: d.who.name || '', email: d.who.email, phone: d.who.phone, secs: d.secs });
   credit(b);
   // Old leads that were called are only history in the CRM, so they don't pile up here.
   for (const [k, v] of b.known) if ((k.startsWith('talk:') && v.at < Date.now() - WEEKS) || (k.startsWith('lead:') && v.at < Date.now() - 3 * WEEKS && b.leads.get(v.to)?.called !== false)) { b.known.delete(k); if (k.startsWith('lead:') && b.leads.delete(v.to)) b.touch('leads', v.to); }
@@ -195,10 +207,10 @@ function callers(b, { day, leads, dials, staff = [] }) {
 }
 // A booked call belongs to the setter who last spoke to that person in the two weeks before it.
 function credit(b) {
-  const talks = [...b.known].filter(([k]) => k.startsWith('talk:')).map(([, v]) => v).sort((x, y) => y.at - x.at), from = dayOf(Date.now() - 14 * 864e5);
+  const from = dayOf(Date.now() - 14 * 864e5);
   for (const c of b.calls.values()) {
     if (c.setter || c.setBy === 'hand' || c.date < from) continue;
-    const t = talks.find((x) => same(x, c) && dayOf(x.at) <= c.date && dayOf(x.at + 14 * 864e5) >= c.date);
+    const t = talksFor(b, c).map(([, v]) => v).find((x) => dayOf(x.at) <= c.date && dayOf(x.at + 14 * 864e5) >= c.date);
     if (t) claim(b, c, t.by, 'spoke');
   }
 }
@@ -301,4 +313,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { callers, dialerDay, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts };
+module.exports = { callers, dialerDay, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts, talksFor };
