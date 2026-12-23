@@ -143,6 +143,7 @@ const signedIn = {
   sync(b, req, res, u) { return connections.sync(u, b); },
   dna(b, req, res, u) { return connections.dna(u, b); },
   handoff(b, req, res, u) { return connections.handoff(u, b); },
+  autohand(b, req, res, u) { return connections.autoHand(u, b); },
   async password(b, req, res, u) {
     await countTry('pw|' + u.id);
     need(await checkPassword(String(b.current || '').slice(0, 200), u.password), 'Your current password isn’t right.', 403);

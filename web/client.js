@@ -434,10 +434,10 @@ Read it all before you're considered onboarded.
   // ---------- handoffs ----------
   clientPages.handoffs = (o) => {
     const t = today(), end = C.addDays(t, 14), list = callsFor(o.id).filter((c) => !c.outcome && c.date >= t && c.date <= end).sort(byTime), q = cfg(o.id).questions, sent = list.filter((c) => c.handoff?.sent).length;
-    const posts = ['slack', 'discord'].filter((k) => A.links().some((l) => l.offer === o.id && l.service === k)).map((k) => LINKS[k].name);
+    const posts = ['slack', 'discord'].filter((k) => A.links().some((l) => l.offer === o.id && l.service === k)).map((k) => LINKS[k].name), crm = A.links().some((l) => l.offer === o.id && ['ghl', 'close'].includes(l.service));
     const state = (c) => (c.handoff?.sent ? ['green', 'Sent to the closer'] : c.handoff ? ['amber', c.handoff.auto ? 'Written from the setter’s call, not sent yet' : 'Written, not sent yet'] : ['grey', 'Waiting for the setter']);
     page(`<div class="narrow mid"><h1 class="title">Handoffs</h1><section class="card pad mb"><div class="row"><h2>Booked calls</h2><span class="mute">Next two weeks · ${sent} of ${list.length} sent</span></div>
-      ${list.map((c) => { const [dot, l] = state(c); return `<div class="hand"><span class="mute num">${day(c.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.time ? ' · ' + clock(c.time) : ''}</span><b>${esc(c.prospect)}</b><span><i class="dot ${dot}"></i>${l}</span><span class="tools">${c.handoff ? `${posts.length ? `<button class="quiet" data-act="posthand" data-id="${esc(c.id)}">${c.handoff.sent ? 'Send again' : `Send to ${posts.join(' and ')}`}</button>` : ''}<button class="quiet" data-act="sendhand" data-id="${esc(c.id)}">${posts.length ? 'Copy' : c.handoff.sent ? 'Copy again' : 'Copy and mark sent'}</button>` : ''}<button class="quiet" data-act="hand" data-id="${esc(c.id)}">${c.handoff ? 'Edit' : 'Write it'}</button></span></div>`; }).join('') || `<p class="empty">No calls booked in the next two weeks. Add one on <a class="blue" href="#/offers/${o.id}/today">Today</a>.</p>`}</section>
+      ${list.map((c) => { const [dot, l] = state(c); return `<div class="hand"><span class="mute num">${day(c.date, { weekday: 'short', month: 'short', day: 'numeric' })}${c.time ? ' · ' + clock(c.time) : ''}</span><b>${esc(c.prospect)}</b><span><i class="dot ${dot}"></i>${l}</span><span class="tools">${c.handoff ? `${posts.length ? `<button class="quiet" data-act="posthand" data-id="${esc(c.id)}">${c.handoff.sent ? 'Send again' : `Send to ${posts.join(' and ')}`}</button>` : ''}<button class="quiet" data-act="sendhand" data-id="${esc(c.id)}">${posts.length ? 'Copy' : c.handoff.sent ? 'Copy again' : 'Copy and mark sent'}</button>` : crm ? `<button class="quiet blue" data-act="autohand" data-id="${esc(c.id)}">Write from setter call</button>` : ''}<button class="quiet" data-act="hand" data-id="${esc(c.id)}">${c.handoff ? 'Edit' : 'Write it'}</button></span></div>`; }).join('') || `<p class="empty">No calls booked in the next two weeks. Add one on <a class="blue" href="#/offers/${o.id}/today">Today</a>.</p>`}</section>
       <section class="card pad row"><h2>Handoff form <span class="mute">${q.length} questions</span></h2><button class="pill line" data-act="questions" data-offer="${o.id}">Edit</button></section>
       <p class="mute note2">${posts.length ? `Handoffs written from a setter’s call are posted to ${posts.join(' and ')} by themselves. You can also write one and send it.` : 'Copying puts the handoff on your clipboard, ready to paste.'} To have them written and posted for you, the king admin connects GoHighLevel or Close, Claude, and Slack or Discord on Integrations. The setter’s calls have to be recorded and transcribed there.</p></div>`);
   };
@@ -453,6 +453,12 @@ Read it all before you're considered onboarded.
     const c = db.calls.find((x) => x.id === d.id);
     await copy([`Handoff: ${c.prospect}`, `${day(c.date, longDay)}${c.time ? ' at ' + clock(c.time) : ''}${c.closer ? ' with ' + c.closer : ''}`, c.phone, c.email, '', ...Object.entries(c.handoff.answers).map(([q, a]) => `${q}\n${a}\n`)].filter((x) => x != null).join('\n'), el);
     saveCall({ ...c, handoff: { ...c.handoff, sent: true }, checks: window.Steps.afterHandoff(c, cfg(c.offer).steps) || c.checks }); render();
+  };
+  // Runs the automatic handoff for this one call now: finds the setter's call, has Claude write it, posts it and ticks the checklist.
+  ACT.autohand = async (d, el) => {
+    el.disabled = true; el.textContent = 'Writing…';
+    if (await A.saved()) try { const r = await A.api('autohand', { id: d.id }); if (r.problem) alert(`Written from ${r.from || 'the setter'}’s call, but not posted: ${r.problem}`); } catch (e) { alert(e.message); }
+    sync(true); render();
   };
   ACT.posthand = async (d, el) => {
     el.disabled = true; el.textContent = 'Sending…';

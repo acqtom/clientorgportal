@@ -310,4 +310,4 @@ function logCall(b, ref, r) {
   Object.assign(call, { outcome: r.outcome, pitched: closed || (r.offer_made && r.outcome !== 'No-Show'), plan: closed ? (r.plan === 'none' ? 'full' : r.plan) : '', revenue: closed && r.deal_value > 0 && r.deal_value < 1e7 ? Math.round(r.deal_value * 100) / 100 : 0, auto: 'Fathom', summary: String(r.summary || '').trim().slice(0, 600) });
   b.touch('calls', call.id); rebooked(b);
 }
-module.exports = { callers, dialerDay, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts, talksFor };
+module.exports = { callers, dialerDay, knownOf, open, rebooked, person, unclaimed, dialled, meetings, unpick, crmDay, numbers, recordings, matchRecordings, noShows, SETTLE, logCall, same, starts, talksFor, rep };

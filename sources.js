@@ -136,7 +136,7 @@ const ghl = {
     // Newest first, page after page, so a dial just before the booking is found even when the account makes hundreds of calls.
     const users = await ghl.users(c), end = Math.min(Date.now(), dayStart(addDays(call.date, 1))), from = new Date(dayStart(addDays(call.date, -14))).toISOString(), got = [];
     for (let cursor = '', n = 0; n < 10; n++) { const r = await ghl.messages(c, from, new Date(end).toISOString(), cursor, contact, 'desc'), page = list(ghl, r.messages); got.push(...page.filter((x) => x.contactId === contact)); cursor = r.nextCursor; if (!cursor || !page.length || got.length >= 50) break; }
-    return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ at: ms(x.dateAdded), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(ghl.status(x)) && ghl.secs(x) >= 30 })) };
+    return { id: call.id, contact, dials: got.filter((x) => x.contactId === contact && x.direction === 'outbound' && ms(x.dateAdded)).map((x) => ({ id: x.id, at: ms(x.dateAdded), secs: ghl.secs(x), user: users.get(x.userId) || {}, answered: ['completed', 'answered'].includes(ghl.status(x)) && ghl.secs(x) >= 30 })) };
   },
   async transcript(c, id) {
     let r; try { r = await ghl.call(c.key, `/conversations/locations/${c.extra.location}/messages/${encodeURIComponent(id)}/transcription`, null, null, '2021-04-15'); } catch (e) { if ([400, 404, 422].includes(e.code)) return ''; throw e; }

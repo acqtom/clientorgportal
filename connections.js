@@ -207,6 +207,35 @@ async function handoff(u, b) {
   const sent = await post(row.offer, String(b.id), true); need(sent.length, 'Write the handoff and connect Slack or Discord first.'); return { sent };
 }
 
+// Handoffs → "Write from setter call": the automatic handoff for one call, right now. When it can't, it says why in plain words.
+async function autoHand(u, b) {
+  const row = await one("SELECT offer FROM items WHERE kind='calls' AND id=$1", String(b.id)); need(row && (u.owner || u.offers.includes(row.offer)), 'Not found.', 404); need(secret(), NOT_SET, 503);
+  const id = String(b.id), key = await claudeKey(); need(key, 'Connect Claude on Integrations first.');
+  const crms = (await all("SELECT * FROM connections WHERE offer=$1 AND service IN ('ghl','close') AND ready", row.offer)); need(crms.length, 'Connect GoHighLevel or Close on Integrations first.');
+  let found = 0, short = 0, empty = 0, prospect = '';
+  for (const c of crms) {
+    const s = SERVICES[c.service], ctx = { key: unlock(c.key, `${c.offer}|${c.service}`), extra: JSON.parse(c.extra), memo: {} }, rb = await records.open(direct, c.offer, c.service), call = rb.calls.get(id);
+    if (!call) continue; prospect = call.prospect; need(!call.handoff, 'This call already has a handoff. Use Send again to post it.'); ctx.known = rb.known;
+    // Calls already seen by the minute-by-minute read, then any answered call the CRM has with them (two weeks before the call, up to now).
+    const seen = records.talksFor(rb, call).map(([ref, t]) => ({ ref, at: t.at, by: t.by }));
+    if (s.dialled && (call.email || call.phone)) for (const d of (await s.dialled(ctx, call)).dials) if (d.id && d.answered && d.secs >= 60 && !seen.some((x) => x.ref === 'talk:' + d.id)) seen.push({ ref: 'talk:' + d.id, at: d.at, by: records.rep(rb.team, d.user)?.name || d.user.name || '' });
+    found += seen.length;
+    for (const t of seen.sort((x, y) => y.at - x.at).slice(0, 4)) {
+      const transcript = await s.transcript(ctx, t.ref.slice(5)); if (transcript.length < ENOUGH) { short++; continue; }
+      const saved = await one("SELECT value FROM items WHERE kind='settings' AND id=$1", `${c.offer}|questions`), questions = saved ? JSON.parse(saved.value) : QUESTIONS;
+      const read = await reader.handoff(key, { prospect: call.prospect, setter: t.by, questions, transcript }); await claudeWorks();
+      if (!read || !Object.keys(read.answers).length) { empty++; continue; }
+      await saveHandoff(direct, c, { call: id, talk: t.ref, ...read });
+      let posted = [], problem = ''; try { posted = await post(c.offer, id); } catch (e) { if (!(e instanceof Stop)) throw e; problem = e.message; }
+      return { ok: true, from: t.by, posted, problem };
+    }
+  }
+  const who = prospect || 'this person', crm = crms.map((c) => SERVICES[c.service].name).join(' or ');
+  need(found, `No call with ${who} found in ${crm}. It looks for their email, phone or full name, and needs an answered call of a minute or more.`);
+  need(short < found, `Found ${found === 1 ? 'a call' : found + ' calls'} with ${who}, but ${crm} has no transcript for ${found === 1 ? 'it' : 'them'}. Check that call recording and transcription are on in ${crm}.`);
+  need(false, `Claude read the call with ${who} but found nothing to write. Try again, or write it by hand.`);
+}
+
 // ---------- what the portal calls ----------
 const WAIT = 6e4, STUCK = 9e4; // each connection is read again a minute after its last read
 // Members learn only that a service is connected. The king admin also sees the last four characters and any problem.
@@ -424,4 +453,4 @@ async function dailyDna() {
   const due = (await all("SELECT id FROM items WHERE kind='clients'")).map((r) => r.id).filter((o) => !(at.get(o) > Date.now() - 20 * 36e5)).sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0));
   for (const o of due) { try { return await profile(o); } catch (e) { if (!(e instanceof Stop) || e.status !== 400) throw e; } }
 }
-module.exports = { alerts, dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, announce, announceNow, tick, isSetUp: () => !!secret() };
+module.exports = { alerts, dna, profile, collect, links, sync, connect, events, choose, disconnect, handoff, autoHand, announce, announceNow, tick, isSetUp: () => !!secret() };

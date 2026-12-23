@@ -164,6 +164,7 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     assert.match((await connect('discord', 'https://discord.com@evil.com/api/webhooks/12345678901234/' + 'a'.repeat(60))).body.error, /starts with/); assert.equal(S.posts.length, 0);
     await good('slack', 'https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXXXXXXXXXX'); await good('discord', 'https://discord.com/api/webhooks/12345678901234/' + 'a'.repeat(60)); assert.match(S.posts[0][1].text, /Handoffs for Investors Blueprint/);
     assert.match((await connect('claude', 'sk-ant-wrong-key')).body.error, /didn’t accept/); await good('claude', 'sk-ant-good-key'); assert.equal((await link('claude')).offer, '*');
+    const pre = (await calls()).find((c) => c.email === 'ana@x.co'); S.transcriptReady = false; const why = await post('autohand', { id: pre.id }); assert.equal(why.status, 400); assert.match(why.body.error, /^Found a call with .+, but GoHighLevel has no transcript for it/);
     S.posts.length = 0; S.transcriptReady = false; await run('ghl'); assert.equal(S.asked.length, 0); S.transcriptReady = true; S.claudeDown = true; assert.equal((await run('ghl')).error, undefined); assert.match((await link('claude')).error, /out of credit/); assert.equal((await link('ghl')).error, '');
     S.claudeDown = false; await run('ghl'); const ana = (await calls()).find((c) => c.email === 'ana@x.co'); assert.deepEqual([ana.handoff.answers, ana.handoff.sent, ana.handoff.auto], [{ 'Why now': 'About $9,000' }, true, true]); assert.deepEqual([ana.handoff.money, ana.handoff.heat], [7, undefined], 'a score outside 1 to 10 is dropped');
     const ask = S.asked[0]; assert.equal(ask.model, 'claude-haiku-5-5'); assert.equal(ask.output_config.effort, 'low'); assert.ok(ask.messages[0].content.indexOf('what made you book') < ask.messages[0].content.indexOf('nine thousand'), 'in the order it was said');
@@ -176,6 +177,11 @@ test('calls, leads, recordings, handoffs and funnel numbers', async (t) => {
     await save(['calls', ana.id, { ...ana, handoff: { answers: { Goal: '<!channel> ' + 'y'.repeat(4500) }, sent: false } }]); S.posts.length = 0; assert.deepEqual((await post('handoff', { id: ana.id })).body.sent, ['Discord', 'Slack']);
     const big = S.posts.filter((p) => p[0].startsWith('/discord')).map((p) => p[1]); assert.equal(big.length, 1); const f = big[0].embeds[0].fields; assert.ok(f.every((x) => x.value.length <= 1024) && JSON.stringify(big[0].embeds).length < 6500); assert.match(f.at(-1).value, /^<!channel> y+…$/); assert.ok(S.posts.find((p) => p[0].startsWith('/slack'))[1].text.includes('&lt;!channel&gt;'));
     S.postFails = true; assert.equal((await post('handoff', { id: ana.id })).status, 400); assert.equal((await calls()).find((c) => c.id === ana.id).handoff.sent, false); assert.match((await link('slack')).error, /webhook/); S.postFails = false; assert.equal((await post('handoff', { id: ana.id })).status, 200); assert.equal((await link('slack')).error, '');
+    // Write from setter call: the button runs it all for one call, now
+    assert.match((await post('autohand', { id: ana.id })).body.error, /already has a handoff/);
+    const bare = (await calls()).find((c) => c.id === ana.id); delete bare.handoff; await save(['calls', ana.id, { ...bare, checks: {} }]); S.posts.length = 0;
+    const r = await post('autohand', { id: ana.id }); assert.equal(r.status, 200); assert.deepEqual([r.body.ok, r.body.from, r.body.posted.sort()], [true, 'Alonzo', ['Discord', 'Slack']]); assert.equal(S.posts.length, 2);
+    const after = (await calls()).find((c) => c.id === ana.id); assert.deepEqual([after.handoff.answers, after.handoff.sent], [{ 'Why now': 'About $9,000' }, true]); assert.ok(Object.values(after.checks).some(Boolean), 'the checklist is ticked');
   });
 
   await t.test('Fathom and Claude: closing calls log themselves', async () => {
