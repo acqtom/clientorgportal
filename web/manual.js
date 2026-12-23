@@ -1,16 +1,14 @@
 // Manual handoff, from Today: pick a booked prospect, fill the form (or drop the call in and Claude fills it), and it posts
-// to the same handoff channel as the automatic ones, ticking the call's boxes on Today.
+// to the same handoff channel as the automatic ones. Sending it ticks Groupchat and Handoff on Today, like an automatic one.
 (function () {
   const A = window.App, C = window.Calc;
   const { $, $$, esc, today, day, icon, db, callsFor, options, openDialog, ACT } = A;
   const { cfg, names, clientOf, clock, byTime, saveCall } = window.Client;
-  const PRECALL = ['Assets watched', 'Booking confirmed', 'Prospect hyped'], AHEAD = 2; // days: calls are booked up to 48 hours out
+  const AHEAD = 2; // days: calls are booked up to 48 hours out
   const AUDIO = /\.(mp3|m4a|wav|aac|ogg|webm|mp4)$/i;
   let picked = null, offer = null;
 
   const dayLabel = (d) => { const t = today(), word = d === t ? 'Today' : d === C.addDays(t, 1) ? 'Tomorrow' : day(d, { weekday: 'long' }); return `${word} · ${day(d, { weekday: 'short', month: 'short', day: 'numeric' })}`; };
-  const yn = (name, on, help = '') => `<div class="mh-yn"><span>${esc(help)}</span><div class="seg" data-name="${name}"><button type="button" data-act="mhyn" data-v="1" aria-pressed="${!!on}">Yes</button><button type="button" data-act="mhyn" data-v="0" aria-pressed="${!on}">No</button></div><input type="hidden" name="${name}" value="${on ? 1 : 0}"></div>`;
-  const daily = (o) => cfg(o.id).steps.filter(([w, , when]) => w === 'setter' && /on the call/i.test(when || ''));
 
   ACT.manualhand = (d) => {
     const o = clientOf(d.offer), t = today(); offer = o; picked = null;
@@ -37,19 +35,16 @@
           ${crm ? '<div class="wide mh-pull"><button type="button" class="pill line" data-act="mhpull">Pull the setter’s call from the CRM</button><span class="mute">Finds their call by email, phone or name and reads it</span></div>' : ''}
           <p class="wide mh-status" role="status"></p>
           ${before.map(([x, i]) => ask(x, i)).join('')}${scores}${after.map(([x, i]) => ask(x, i)).join('')}
-          <fieldset class="wide mh-box"><legend>Pre-call checks <span class="mute">must be Yes</span></legend><div class="mh-three">${PRECALL.map((l, i) => yn('pc' + i, false, l)).join('')}</div></fieldset>
           <div class="wide"><p class="mh-label">Set on phone or text <span class="mute">phone-sets close higher</span></p><div class="seg mh-on" data-name="seton"><button type="button" data-act="mhyn" data-v="Phone" aria-pressed="true">${icon('phone')}Phone</button><button type="button" data-act="mhyn" data-v="Text" aria-pressed="false">${icon('mail')}Text</button></div><input type="hidden" name="seton" value="Phone"></div>
           ${notes.map(([x, i]) => ask(x, i)).join('')}
-          ${daily(o).length ? `<fieldset class="wide mh-box"><legend>Daily calendar <span class="mute">Yes ticks the box on this call’s row</span></legend>${daily(o).map(([, l], i) => yn('st' + i, false, l + '?')).join('')}</fieldset>` : ''}
         </div>
-      </div>`, submit, '<span class="mh-ready"></span>', 'Submit handoff');
+      </div>`, submit, '', 'Submit handoff');
     const dlg = $('dialog'); dlg.classList.add('mhd'); dlg.addEventListener('close', () => dlg.classList.remove('mhd'), { once: true });
-    $('.mh-ready', dlg).hidden = true; $('[data-mh=q]', dlg).focus();
+    $('[data-mh=q]', dlg).focus();
   };
 
   const form = () => $('dialog form'), set = (n, v) => { const e = form().elements[n]; if (e) e.value = v ?? ''; };
   const press = (name, v) => { const box = $(`dialog [data-name="${name}"]`); if (!box) return; $$('button', box).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v)))); set(name, v); };
-  const ready = () => { const el = $('dialog .mh-ready'); if (!el || !picked) return; const open = PRECALL.filter((_, i) => form().elements['pc' + i].value !== '1').length; el.hidden = false; el.className = `mh-ready ${open ? 'no' : 'ok'}`; el.textContent = open ? '⚠ Not fully ready' : '✓ Ready to close'; };
   const status = (text, bad) => { const el = $('dialog .mh-status'); if (el) { el.textContent = text; el.classList.toggle('bad', !!bad); } };
 
   ACT.mhpick = (d) => {
@@ -60,13 +55,11 @@
     set('setter', c.setter && names(o, 'setter').includes(c.setter) ? c.setter : ''); set('bucket', window.BUCKETS.includes(h.bucket) ? h.bucket : ''); set('name', c.prospect); set('phone', c.phone);
     q.forEach((x, i) => set('q' + i, h.answers?.[x]));
     set('money', h.money ? `${h.money}/10${h.pitch ? ' — ' + h.pitch : ''}` : ''); set('heat', h.heat || '');
-    const was = new Map(Array.isArray(h.precall) ? h.precall : []); PRECALL.forEach((l, i) => press('pc' + i, was.get(l) ? 1 : 0));
     press('seton', h.setOn === 'Text' ? 'Text' : 'Phone');
-    daily(o).forEach(([w, l], i) => press('st' + i, window.Steps.ticked(c, `${w}:${l}`) ? 1 : 0));
-    status(''); ready(); form().elements.setter.focus();
+    status(''); form().elements.setter.focus();
   };
-  ACT.mhback = () => { picked = null; $('dialog .mh-pick').hidden = false; $('dialog .mh-form').hidden = true; $('dialog .mh-ready').hidden = true; $('dialog [data-mh=q]').focus(); };
-  ACT.mhyn = (d, el) => { press(el.closest('[data-name]').dataset.name, d.v); ready(); };
+  ACT.mhback = () => { picked = null; $('dialog .mh-pick').hidden = false; $('dialog .mh-form').hidden = true; $('dialog [data-mh=q]').focus(); };
+  ACT.mhyn = (d, el) => { press(el.closest('[data-name]').dataset.name, d.v); };
 
   // What Claude read goes into the form, for the setter to check before it's sent.
   async function fill(body, label) {
@@ -109,9 +102,8 @@
     if (!Object.keys(answers).length) return 'Fill in at least one answer, or drop the call in.';
     const m = /^\s*(\d{1,2})(?:\s*\/\s*10)?\s*[—–\-·:,]?\s*(.*)$/s.exec(String(f.get('money') || '')), money = m && +m[1] >= 1 && +m[1] <= 10 ? +m[1] : 0, pitch = money ? m[2].trim().slice(0, 120) : String(f.get('money') || '').trim().slice(0, 120);
     const heat = Math.round(+f.get('heat')); if (String(f.get('heat') || '').trim() && !(heat >= 0 && heat <= 10)) return 'Heat score has to be from 0 to 10.';
-    const checks = { ...c.checks }; daily(o).forEach(([w, l], i) => { checks[`${w}:${l}`] = f.get('st' + i) === '1'; });
-    const handoff = { answers, ...(money ? { money } : {}), ...(pitch ? { pitch } : {}), ...(heat > 0 ? { heat } : {}), ...(f.get('bucket') ? { bucket: f.get('bucket') } : {}), setOn: f.get('seton') === 'Text' ? 'Text' : 'Phone', precall: PRECALL.map((l, i) => [l, f.get('pc' + i) === '1']), sent: false, manual: true };
-    const next = { ...c, prospect: String(f.get('name') || '').trim() || c.prospect, phone: String(f.get('phone') || '').trim(), checks, handoff, ...(who === '-' ? { setter: '', setBy: 'hand' } : { setter: who, setBy: 'hand' }) };
+    const handoff = { answers, ...(money ? { money } : {}), ...(pitch ? { pitch } : {}), ...(heat > 0 ? { heat } : {}), ...(f.get('bucket') ? { bucket: f.get('bucket') } : {}), setOn: f.get('seton') === 'Text' ? 'Text' : 'Phone', sent: false, manual: true };
+    const next = { ...c, prospect: String(f.get('name') || '').trim() || c.prospect, phone: String(f.get('phone') || '').trim(), handoff, ...(who === '-' ? { setter: '', setBy: 'hand' } : { setter: who, setBy: 'hand' }) };
     if (!saveCall(next)) return 'Not saved.';
     const posts = A.links().some((l) => l.offer === o.id && ['slack', 'discord'].includes(l.service));
     if (!posts) return undefined; // saved: it's on the Handoffs page, ready to copy
