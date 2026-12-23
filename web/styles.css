@@ -546,3 +546,7 @@ textarea.code{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize
 .crmusers{min-width:0}.crmusers table{table-layout:fixed}.crmusers th:nth-child(1){width:34%}.crmusers th:nth-child(3){width:100px;text-align:right}.crmusers td:nth-child(3){text-align:right}
 .crmusers td,.crmusers th{white-space:normal;overflow-wrap:anywhere}.crmusers .sub{color:var(--ink)}
 .side .brand img.mark{height:16px;width:auto;flex:none}
+/* Today: a KPI pill beside each number that has a team KPI */
+.glance .val{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kpi{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:11px;font-size:11.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi.ok{background:var(--green-bg);color:var(--green)}.kpi.no{background:var(--red-bg);color:var(--red)}.kpi.wait{background:var(--field);color:var(--mid)}
