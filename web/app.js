@@ -292,7 +292,9 @@
   // Each client's to-do list, for the king admin, opened from the Offers table. Ticking one off removes it.
   const todos = (id) => db.settings[id]?.todo || [], saveTodos = (id, list) => put('settings', { ...db.settings, [id]: { ...db.settings[id], todo: list } });
   const todoButton = (o) => { const n = todos(o.id).length; return `<button class="pill ${n ? 'chip' : 'line'} sm" data-act="todos" data-offer="${o.id}" aria-label="To-do for ${esc(o.name)}">${n ? `${n} to do` : '+ Add'}</button>`; };
-  const todoList = (id) => (todos(id).length ? `<ul>${todos(id).map((x) => `<li><button type="button" class="todotick" data-act="tododone" data-offer="${id}" data-id="${esc(x.id)}" aria-label="Done: ${esc(x.text)}"></button><span>${esc(x.text)}</span></li>`).join('')}</ul>` : '<p class="mute">Nothing on the list.</p>');
+  // Starred to-dos are the most important: they're highlighted and sit at the top, in the order they were added.
+  const STAR = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.8 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg>';
+  const todoList = (id) => { const list = [...todos(id)].sort((a, b) => !!b.star - !!a.star); return list.length ? `<ul>${list.map((x) => `<li class="${x.star ? 'star' : ''}"><button type="button" class="todotick" data-act="tododone" data-offer="${id}" data-id="${esc(x.id)}" aria-label="Done: ${esc(x.text)}"></button><span>${esc(x.text)}</span><button type="button" class="todostar" data-act="todostar" data-offer="${id}" data-id="${esc(x.id)}" aria-pressed="${!!x.star}" aria-label="${x.star ? 'Unstar' : 'Star as most important'}: ${esc(x.text)}" title="${x.star ? 'Unstar' : 'Most important'}">${STAR}</button></li>`).join('')}</ul>` : '<p class="mute">Nothing on the list.</p>'; };
   function homePage() {
     const t = shownDay = today(), first = t.slice(0, 8) + '01';
     const lastFirst = C.addMonths(first, -1), lastSame = C.addMonths(t, -1);
@@ -564,6 +566,7 @@
     }, '', 'Add');
     $('dialog [data-act=close]').textContent = 'Done';
   };
+  ACT.todostar = (d) => { if (saveTodos(d.offer, todos(d.offer).map((x) => (x.id === d.id ? { ...x, star: !x.star } : x)))) { const l = $('dialog .todolist'); if (l) l.innerHTML = todoList(d.offer); render(); } };
   ACT.tododone = (d, b) => {
     if (b.disabled) return; b.disabled = true; b.closest('li').classList.add('done');
     setTimeout(() => { if (saveTodos(d.offer, todos(d.offer).filter((x) => x.id !== d.id))) { const l = $('dialog .todolist'); if (l) l.innerHTML = todoList(d.offer); render(); } }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
