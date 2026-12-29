@@ -81,12 +81,12 @@ function part(b, a) {
 }
 function rebooked(b, now = Date.now()) {
   const all = [...b.calls.values()].filter((c) => c.date && (c.email || tel(c.phone)));
-  for (const a of all) if (a.rebook) { const z = b.calls.get(a.nextId); if (!z || (z.outcome === 'Cancelled' && !z.nextId)) part(b, a); else if (a.movedTo.date !== z.date || a.movedTo.time !== z.time) { a.movedTo = { date: z.date, time: z.time }; b.touch('calls', a.id); } }
+  for (const a of all) if (a.rebook) { const z = b.calls.get(a.nextId); if (!z || (z.outcome === 'Cancelled' && !z.nextId) || (a.live && !a.rebook.outcome)) part(b, a); else if (a.movedTo.date !== z.date || a.movedTo.time !== z.time) { a.movedTo = { date: z.date, time: z.time }; b.touch('calls', a.id); } }
   const booked = (c) => c.first?.bookedOn || c.bookedOn || '';
   for (const z of [...all].sort((x, y) => (starts(x) < starts(y) ? -1 : 1))) {
     if (z.movedFrom || (z.outcome === 'Cancelled' && !z.nextId) || (z.outcome === 'Rescheduled' && !z.nextId)) continue;
     const from = all.filter((a) => {
-      if (a === z || a.nextId || a.apart || a.payments.length || starts(a) === starts(z) || !person(a, z)) return false;
+      if (a === z || a.nextId || a.apart || a.live || a.payments.length || starts(a) === starts(z) || !person(a, z)) return false;
       if (booked(a) === booked(z) ? starts(a) > starts(z) : booked(a) > booked(z)) return false; // the one booked first is the one that moved
       if (starts(z) < starts(a) && (z.outcome || startOf(z) < now)) return false; // a call after one that has been is a follow-up
       return a.outcome ? ['Cancelled', 'Rescheduled', 'No-Show'].includes(a.outcome) : !a.recording && (startOf(a) > now || booked(z) < a.date); // one that has begun may have taken place, so it waits for its result
@@ -117,6 +117,8 @@ function meetings(b, list) {
       }
       taken.add(to);
     }
+    // Whether the calendar still has this booking on. One it still has isn't taken to have moved, even when they book a second time.
+    const on = b.calls.get(to); if (on && on.live !== !m.outcome) { on.live = !m.outcome; b.touch('calls', to); }
     claim(b, b.calls.get(to), setterOf(b, m.by), 'booked');
     b.known.set(ref, { to, was: now, ...(m.up ? { up: m.up } : {}) });
   }
@@ -134,7 +136,7 @@ function meetings(b, list) {
 function unpick(b, refs) {
   for (const ref of refs.map((r) => 'call:' + r)) {
     const had = b.known.get(ref), call = had?.to && b.calls.get(had.to); if (!call || !had.to.startsWith(b.service + '-')) continue;
-    const start = fresh(b, had.to, had.was), worked = Object.keys(call).some((k) => !['type', 'bookedOn', 'funnel'].includes(k) && JSON.stringify(call[k]) !== JSON.stringify(start[k]));
+    const start = fresh(b, had.to, had.was), worked = Object.keys(call).some((k) => !['type', 'bookedOn', 'funnel', 'live'].includes(k) && JSON.stringify(call[k]) !== JSON.stringify(start[k]));
     if (!worked) { b.calls.delete(had.to); b.touch('calls', had.to); b.known.delete(ref); }
   }
 }

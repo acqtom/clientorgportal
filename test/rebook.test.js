@@ -29,3 +29,12 @@ test('sales ops says moved, never new', () => {
   const r = B.discordops(d([a, z], 14, 9), held.state); assert.equal(r.text, '🔁 **Jordan** **rescheduled** to Mon, Dec 21 at 5:00 AM ET with **Ben**.'); assert.equal(B.discordops(d([a, z], 14, 20), r.state).text, '');
   assert.match(B.discordops(d([call('a'), next()], 15, 5), s0).text, /^📞 \*\*Jordan\*\* booked a \*\*2nd call\*\* for/); const late = run([call('a', { outcome: 'No-Show', auto: 'Missed', date: '2026-12-15' }), next()]), s1 = B.discordops(d([call('a', { outcome: 'No-Show', date: '2026-12-15' })], 10, 0), {}).state; assert.match(B.discordops(d([late.a, late.z], 10, 5), s1).text, /\*\*rebooked\*\* after a no-show: Mon/);
 });
+test('two bookings the calendar still has on are two calls: neither has moved', () => {
+  const { a, z } = run([call('a', { date: '2026-12-22', live: true }), next({ date: '2026-12-23', live: true })]);
+  assert.deepEqual([a.outcome, a.nextId, z.movedFrom], [null, undefined, undefined]);
+  // One paired the old way is taken apart once the calendar says it's still on.
+  const old = run([call('a', { date: '2026-12-22' }), next({ date: '2026-12-23' })]); assert.equal(old.a.outcome, 'Rescheduled');
+  old.a.live = true; run([old.a, old.z]); assert.deepEqual([old.a.outcome, old.a.nextId, old.z.movedFrom], [null, undefined, undefined]);
+  // A booking the calendar marked cancelled or moved still pairs with the new one.
+  assert.equal(run([call('a', { outcome: 'Cancelled', live: false }), next({ live: true })]).a.outcome, 'Rescheduled');
+});
