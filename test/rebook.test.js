@@ -38,3 +38,8 @@ test('two bookings the calendar still has on are two calls: neither has moved', 
   // A booking the calendar marked cancelled or moved still pairs with the new one.
   assert.equal(run([call('a', { outcome: 'Cancelled', live: false }), next({ live: true })]).a.outcome, 'Rescheduled');
 });
+test('a booking the calendar has on but didn\'t read again is put back too', () => {
+  const p = run([call('a', { date: '2026-12-22' }), next({ date: '2026-12-23' })]); assert.equal(p.a.outcome, 'Rescheduled');
+  const b = { service: 'cal', calls: new Map([['a', p.a], ['z', p.z]]), team: [], touch() {}, known: new Map([['call:1', { to: 'a', was: { outcome: null } }], ['call:2', { to: 'z', was: { outcome: null } }]]) };
+  R.meetings(b, []); assert.deepEqual([p.a.outcome, p.a.nextId, p.a.live, p.z.movedFrom], [null, undefined, true, undefined]);
+});

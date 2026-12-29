@@ -130,6 +130,8 @@ function meetings(b, list) {
     if (a.setter && !z.setter && !z.setBy) Object.assign(z, { setter: a.setter, ...(a.setBy ? { setBy: a.setBy } : {}) }); // a moved call stays with its setter
     b.touch('calls', a.id); b.touch('calls', z.id);
   }
+  // Every booking this calendar knows, not only the ones read just now: an unchanged booking isn't read again until it starts.
+  for (const [k, v] of b.known) { const c = k.startsWith('call:') && v.to && v.was && b.calls.get(v.to); if (c && c.live !== !v.was.outcome) { c.live = !v.was.outcome; b.touch('calls', c.id); } }
   rebooked(b);
 }
 // Takes out calls from events that are no longer ticked, unless someone has worked on them. Ticking the event again brings them back.
