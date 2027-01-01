@@ -12,8 +12,8 @@
   const GOALS = { dials: 80, answered: 15, booked: 3, commission: 150 };
   function goalsFor(daily, p) {
     const all = daily?.setter; if (p.goals || !all) return p.goals || GOALS;
-    const { dials: d, connect, booked, commission } = all, answered = d && connect ? Math.round(d * connect / 100) : undefined;
-    return Object.fromEntries(Object.entries({ dials: d, answered, booked, commission }).filter(([, n]) => n != null));
+    const { dials: d, connect, booked, shown, commission } = all, answered = d && connect ? Math.round(d * connect / 100) : undefined;
+    return Object.fromEntries(Object.entries({ dials: d, answered, booked, shown, commission }).filter(([, n]) => n != null));
   }
   // Confirmed calls the team wants on tomorrow's calendar. Older clients set it with their Discord channel.
   const confirmGoal = (goals, old) => goals?.confirmed || Number(old) || 10;

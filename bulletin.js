@@ -24,7 +24,8 @@ const recall = (d, fn) => Object.fromEntries(d.calls.filter((c) => c.date >= C.a
 // A setter's numbers against their KPIs. Always today only, whatever dates are picked on Scorecards.
 function progress(d, p) {
   const x = C.stats(d.sales.filter((c) => c.setter === p.name), d.today, d.today), goals = M.goalsFor(d.daily, p), e = Object.fromEntries(M.ENTRIES.map((k) => [k, d.entries[`${d.offer}|${p.name}|${d.today}|${k}`]]));
-  return [['dials', 'dials', M.dials(e) || 0], ['answered', 'connections', e.answered || 0], ['booked', 'booked', x.booked], ['commission', 'commission', Math.round(x.cash * (p.rate || 0) / 100)]]
+  const hand = (k) => d.entries[`${d.offer}|${p.name}|${d.today}|${k}Hand`]; // typed in on Scorecards, replacing what the calls say
+  return [['dials', 'dials', M.dials(e) || 0], ['answered', 'connections', e.answered || 0], ['booked', 'booked', hand('booked') ?? x.booked], ['shown', 'shown', hand('shown') ?? x.shown], ['commission', 'commission', Math.round(hand('commission') ?? x.cash * (p.rate || 0) / 100)]]
     .filter(([k]) => goals[k] > 0).map(([k, label, n]) => ({ k, n, goal: goals[k], hit: n >= goals[k], text: k === 'commission' ? `${usd(n)}/${usd(goals[k])} ${label}` : `${n}/${goals[k]} ${label}` }));
 }
 // A lone closer gets all the cash, including payments that match no booked call.

@@ -137,7 +137,11 @@
       ['Units closed', num(s.closes), 'Calls in this period that closed'],
       ['Commission', commission == null ? '—' : usdShort(Math.round(commission)), commission == null ? 'Set their commission % on the Team page' : 'Their % of the cash collected from their calls'],
     ];
-    const cards = setters.map((p) => { const s = C.stats(all.filter((c) => c.setter === p.name), from, to); return { p, s, e: typed(o.id, [p.name], days), commission: p.rate ? s.cash * p.rate / 100 : null }; });
+    // Numbers typed in by hand replace what the calls say, for that day only.
+    const hand = (p, d, k) => db.entries[`${o.id}|${p.name}|${d}|${k}Hand`];
+    const byHand = (p, mine, s) => { const out = { ...s }; for (const d of days) for (const k of ['booked', 'shown', 'closes']) { const n = hand(p, d, k); if (n != null) out[k] += n - C.stats(mine, d, d)[k]; } return out; };
+    const earnedBy = (p, mine, s) => { let n = p.rate ? s.cash * p.rate / 100 : null; for (const d of days) { const h = hand(p, d, 'commission'); if (h != null) n = (n || 0) + h - (p.rate ? C.stats(mine, d, d).cash * p.rate / 100 : 0); } return n; };
+    const cards = setters.map((p) => { const mine = all.filter((c) => c.setter === p.name), raw = C.stats(mine, from, to); return { p, s: byHand(p, mine, raw), e: typed(o.id, [p.name], days), commission: earnedBy(p, mine, raw) }; });
     const team = C.stats(all, from, to), paid = cards.filter((x) => x.commission != null), open = C.stats(all.filter((c) => !c.setter), from, to).booked;
     const [dialled, reached, booked, shown, showRate, units, earned] = numbers(team, typed(o.id, setters.map((p) => p.name), days), paid.length ? paid.reduce((n, x) => n + x.commission, 0) : null); earned[2] = 'All setters added up';
     // The team's KPIs. Counts are per day and multiply by the days picked; rates and AOV stay as they are.
@@ -153,10 +157,10 @@
     const ready = `<div class="ahead"><div class="row"><p><b>Tomorrow</b> <span class="mute">${day(next)}</span></p><span class="tag ${full ? 'ok' : 'bad'}">${full ? 'On target' : 'Below target'}</span></div>${bar('Confirmed calls', 'tomorrow', part(sure, want))}<small class="mute num">${sure} of ${want} calls confirmed${waiting ? ` · ${waiting} unconfirmed` : ''}${want > ahead.length ? ` · ${want - ahead.length} more to book` : ''}</small></div>`;
     // A setter's numbers against their daily KPIs times the days picked, each with a bar towards it.
     const card = ({ p, s, e, commission }) => {
-      const daily = goalsFor(o, p), done = { Dials: ['dials', M.dials(e)], Connections: ['answered', e.answered], 'Booked calls': ['booked', s.booked], Commission: ['commission', commission] };
+      const daily = goalsFor(o, p), done = { Dials: ['dials', M.dials(e)], Connections: ['answered', e.answered], 'Booked calls': ['booked', s.booked], 'Shown calls': ['shown', s.shown], Commission: ['commission', commission] };
       const tiles = numbers(s, e, commission).map((x) => { const [k, n] = done[x[0]] || [], goal = daily[k] * days.length; return { x, goal, n: n || 0, share: goal > 0 ? Math.min(100, Math.floor((n || 0) / goal * 100)) : null }; }), aimed = tiles.filter((t) => t.share != null), hit = aimed.filter((t) => t.share === 100).length;
       const tile = ({ x: [label, v, hint], goal, share }) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b>${share == null ? '' : `<div class="track thin aim ${share === 100 ? 'hit' : ''}" role="progressbar" aria-label="${label} KPI for ${esc(p.name)}" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100"><i style="width:${share}%"></i></div><small class="mute num">${share}% of ${label === 'Commission' ? usdShort(goal) : num(goal)}</small>`}</div>`;
-      return `<section class="card pad mb"><div class="row"><div class="tools"><h2>${esc(p.name)}</h2>${aimed.length ? `<span class="tag ${hit === aimed.length ? 'ok' : ''}">${hit} of ${aimed.length} KPIs hit</span>` : ''}</div><div class="tools">${crm ? '' : `<button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add dials</button>`}${admin ? `<button class="quiet" data-act="goals" data-offer="${o.id}" data-k="${esc(p.name)}">Edit KPIs</button>` : ''}</div></div><div class="tally">${tiles.map(tile).join('')}</div></section>`;
+      return `<section class="card pad mb"><div class="row"><div class="tools"><h2>${esc(p.name)}</h2>${aimed.length ? `<span class="tag ${hit === aimed.length ? 'ok' : ''}">${hit} of ${aimed.length} KPIs hit</span>` : ''}</div><div class="tools"><button class="quiet" data-act="dials" data-offer="${o.id}" data-k="${esc(p.name)}">Add numbers</button>${admin ? `<button class="quiet" data-act="goals" data-offer="${o.id}" data-k="${esc(p.name)}">Edit KPIs</button>` : ''}</div></div><div class="tally">${tiles.map(tile).join('')}</div></section>`;
     };
     page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
       <div class="halves duel mb">${podium(o)}${closers.length === 1 ? closerMonth(o, closers[0]) : board('closer')}</div>
@@ -185,13 +189,26 @@
     custom = [from, to];
   });
   // For clients with no CRM connected.
-  ACT.dials = (d) => openDialog(`Dials for ${d.k}`, `<label class="wide">Date<input type="date" name="date" value="${today()}" max="${today()}" required></label><label>Dials<input name="dials" inputmode="numeric"></label><label>Connections<input name="answered" inputmode="numeric"></label><p class="mute wide">This replaces that day’s numbers. Connect GoHighLevel or Close on Integrations to fill these in by themselves.</p>`, (f) => {
-    const date = f.get('date'), n = amount(f.get('dials')), a = amount(f.get('answered')), next = { ...db.entries }, key = (k) => `${d.offer}|${d.k}|${date}|${k}`;
-    if (!date || date > today()) return 'Pick a date up to today.';
-    if (n == null || a == null) return 'Enter both numbers. Use 0 for none.';
-    if (a > n) return 'Connections can’t be more than dials.';
-    next[key('newDials')] = n; next[key('answered')] = a; delete next[key('outDials')]; put('entries', next);
-  });
+  // A setter's numbers for one day, typed in. Each box replaces that day's number, even one the CRM or calendar filled in. An empty box leaves it as it is.
+  ACT.dials = (d) => {
+    const box = (k, l) => `<label>${l}<input name="${k}" inputmode="numeric" placeholder="Leave as it is"></label>`;
+    openDialog(`Numbers for ${d.k}`, `<label class="wide">Date<input type="date" name="date" value="${today()}" max="${today()}" required></label>${box('dials', 'Dials')}${box('answered', 'Connections')}${box('booked', 'Booked calls')}${box('shown', 'Shown calls')}${box('closes', 'Units closed')}${box('commission', 'Commission ($)')}<p class="mute wide">Each number replaces that day’s, even one filled in by the CRM or calendar. Leave a box empty to keep it as it is.</p>`, (f) => {
+      const date = f.get('date'), got = Object.fromEntries(['dials', 'answered', 'booked', 'shown', 'closes', 'commission'].map((k) => [k, String(f.get(k) || '').trim() ? amount(f.get(k)) : undefined])), next = { ...db.entries }, key = (k) => `${d.offer}|${d.k}|${date}|${k}`;
+      if (!date || date > today()) return 'Pick a date up to today.';
+      if (Object.entries(got).some(([k, n]) => n === null || (n != null && k !== 'commission' && !Number.isInteger(n)))) return 'Numbers must be whole numbers of 0 or more.';
+      if (Object.values(got).every((n) => n == null)) return 'Fill in at least one number.';
+      const dials = got.dials ?? M.dials({ newDials: db.entries[key('newDials')], outDials: db.entries[key('outDials')] }), answered = got.answered ?? db.entries[key('answered')];
+      if (dials != null && answered > dials) return 'Connections can’t be more than dials.';
+      if (got.shown > (got.booked ?? Infinity)) return 'Shown calls can’t be more than booked calls.';
+      if (got.dials != null) { next[key('newDials')] = got.dials; delete next[key('outDials')]; }
+      if (got.answered != null) next[key('answered')] = got.answered;
+      if (got.booked != null) next[key('bookedHand')] = got.booked;
+      if (got.shown != null) next[key('shownHand')] = got.shown;
+      if (got.closes != null) next[key('closesHand')] = got.closes;
+      if (got.commission != null) next[key('commissionHand')] = got.commission;
+      put('entries', next);
+    });
+  };
 
   FORMS.goal = (f, d) => {
     const [goal, each, close, shows] = ['goal', 'per', 'close', 'show'].map((k) => amount(f.get(k)));

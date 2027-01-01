@@ -530,7 +530,7 @@ Read it all before you're considered onboarded.
   const goalsFor = (o, p) => M.goalsFor(cfg(o.id).daily, p);
   ACT.goals = (d) => {
     const o = clientOf(d.offer), p = o.team.find((x) => x.name === d.k), now = goalsFor(o, p), box = (k, l) => `<label>${l}<input name="${k}" inputmode="decimal" value="${now[k] ?? ''}"></label>`;
-    openDialog(`KPIs for ${p.name}`, `<p class="mute wide">What they should hit each day. Longer periods multiply it by the number of days. Leave a box empty for no KPI.</p>${box('dials', 'Dials')}${box('answered', 'Connections')}${box('booked', 'Booked calls')}${box('commission', 'Commission ($)')}`, (f) => {
+    openDialog(`KPIs for ${p.name}`, `<p class="mute wide">What they should hit each day. Longer periods multiply it by the number of days. Leave a box empty for no KPI.</p>${box('dials', 'Dials')}${box('answered', 'Connections')}${box('booked', 'Booked calls')}${box('shown', 'Shown calls')}${box('commission', 'Commission ($)').replace('<label>', '<label class="wide">')}`, (f) => {
       const goals = {};
       for (const [k, v] of f) { if (!v.trim()) continue; const n = amount(v); if (n == null) return 'KPIs must be numbers of 0 or more.'; goals[k] = n; }
       if (goals.answered > goals.dials) return 'Connections can’t be more than dials.';
