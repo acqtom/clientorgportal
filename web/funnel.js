@@ -155,6 +155,18 @@
     // Tomorrow's calendar, whatever dates are picked.
     const next = C.addDays(t, 1), ahead = all.filter((c) => c.date === next && !['Cancelled', 'Rescheduled'].includes(c.outcome)), sure = ahead.filter((c) => handed(c) || c.checks?.cleared).length, want = confirmGoal(o), full = sure >= want, waiting = ahead.length - sure;
     const ready = `<div class="ahead"><div class="row"><p><b>Tomorrow</b> <span class="mute">${day(next)}</span></p><span class="tag ${full ? 'ok' : 'bad'}">${full ? 'On target' : 'Below target'}</span></div>${bar('Confirmed calls', 'tomorrow', part(sure, want))}<small class="mute num">${sure} of ${want} calls confirmed${waiting ? ` · ${waiting} unconfirmed` : ''}${want > ahead.length ? ` · ${want - ahead.length} more to book` : ''}</small></div>`;
+    // A closer's numbers against their own KPIs. Counts and cash are per day, times the days picked; close rate and AOV stay as they are.
+    // A lone closer gets all the cash, as everywhere else. Numbers typed in by hand replace that day's.
+    const closerCard = (p) => {
+      const mine = all.filter((c) => c.closer === p.name), raw = C.stats(mine, from, to), money = closers.length === 1 ? C.stats(all, from, to) : raw, s = { ...raw, cash: money.cash, worth: money.worth, deals: money.deals };
+      for (const d of days) for (const [k, pool] of [['scheduled', mine], ['shown', mine], ['closes', mine], ['cash', closers.length === 1 ? all : mine]]) { const n = hand(p, d, k); if (n != null) s[k] += n - C.stats(pool, d, d)[k]; }
+      const aims = p.closerGoals || {}, aov = s.deals ? s.worth / s.deals : null, rate = M.pc(s.closes, s.shown);
+      const list = [['Calls on calendar', num(s.scheduled), 'Calls in this period, not counting cancelled or moved ones', 'scheduled', s.scheduled, num, true], ['Calls shown', num(s.shown), 'Calls where the prospect showed', 'shown', s.shown, num, true], ['Calls closed', num(s.closes), 'Calls that closed', 'closes', s.closes, num, true],
+        ['Close rate', show(rate, '%'), 'Calls closed ÷ calls shown', 'closeRate', rate, (n) => show(n, '%'), false], ['Cash collected', usdShort(s.cash), 'Every payment in this period', 'cash', s.cash, usdShort, true], ['AOV', aov == null ? '—' : show(aov, '$'), 'Cash per new sale: first payments ÷ new sales', 'aov', aov, (n) => show(n, '$'), false]];
+      const tiles = list.map(([label, v, hint, k, n, f, per]) => { const goal = aims[k] > 0 ? aims[k] * (per ? days.length : 1) : 0, share = goal ? Math.min(100, Math.floor((n || 0) / goal * 100)) : null; return { label, v, hint, goal, share, note: goal && (per ? `${share}% of ${f(goal)}` : `KPI ${f(goal)}`) }; }), aimed = tiles.filter((t) => t.share != null), hit = aimed.filter((t) => t.share === 100).length;
+      const tile = ({ label, v, hint, share, note }) => `<div title="${hint}"><p>${label}</p><b class="num">${v}</b>${share == null ? '' : `<div class="track thin aim ${share === 100 ? 'hit' : ''}" role="progressbar" aria-label="${label} KPI for ${esc(p.name)}" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100"><i style="width:${share}%"></i></div><small class="mute num">${note}</small>`}</div>`;
+      return `<section class="card pad mb"><div class="row"><div class="tools"><h2>${esc(p.name)} <span class="mute">Closer</span></h2>${aimed.length ? `<span class="tag ${hit === aimed.length ? 'ok' : ''}">${hit} of ${aimed.length} KPIs hit</span>` : ''}</div><div class="tools"><button class="quiet" data-act="closernums" data-offer="${o.id}" data-k="${esc(p.name)}">Add numbers</button>${admin ? `<button class="quiet" data-act="closerkpis" data-offer="${o.id}" data-k="${esc(p.name)}">Edit KPIs</button>` : ''}</div></div><div class="tally six">${tiles.map(tile).join('')}</div></section>`;
+    };
     // A setter's numbers against their daily KPIs times the days picked, each with a bar towards it.
     const card = ({ p, s, e, commission }) => {
       const daily = goalsFor(o, p), done = { Dials: ['dials', M.dials(e)], Connections: ['answered', e.answered], 'Booked calls': ['booked', s.booked], 'Shown calls': ['shown', s.shown], Commission: ['commission', commission] };
@@ -165,7 +177,7 @@
     page(`<h1 class="title">Scorecards</h1><div class="tools bar"><div class="seg wrap">${PERIODS.map(([l]) => `<button data-act="period" data-k="${l}" aria-pressed="${!custom && l === period}">${l}</button>`).join('')}<button data-act="customdates" data-from="${from}" data-to="${to}" aria-pressed="${!!custom}">Custom</button></div><span class="mute num">${from === to ? day(from) : `${day(from)} – ${day(to)}`}, ${to.slice(0, 4)}</span></div>
       <div class="halves duel mb">${podium(o)}${closers.length === 1 ? closerMonth(o, closers[0]) : board('closer')}</div>
       <section class="card pad mb"><div class="row"><div class="tools"><h2 class="blue">Overall team</h2>${scored.length ? `<span class="tag ${won === scored.length ? 'ok' : ''}">${won} of ${scored.length} KPIs on target</span>` : ''}</div>${admin ? `<button class="quiet" data-act="teamgoals" data-offer="${o.id}">${scored.length ? 'Edit KPIs' : 'Set team KPIs'}</button>` : ''}</div>${ready}<div class="tally five">${aimed.map(teamTile).join('')}</div>${open ? `<p class="mute gapt">${open} booked ${open === 1 ? 'call has' : 'calls have'} no setter, so ${open === 1 ? 'it counts' : 'they count'} for the team only. Open a call to pick its setter.</p>` : ''}</section>
-      ${cards.map(card).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
+      ${closers.map(closerCard).join('')}${cards.map(card).join('') || `<p class="empty">No setters yet. <a class="blue" href="#/offers/${o.id}/team">Add one on the Team page</a>.</p>`}
       <details class="card pad"><summary class="blue">Turn a cash goal into targets</summary><form class="form goal" data-form="goal" data-offer="${o.id}"><label>Monthly cash goal per closer ($)<input name="goal" inputmode="decimal" placeholder="50,000"></label><label>Cash per sale ($)<input name="per" inputmode="decimal" placeholder="2,000"></label><label>Close rate on calls shown (%)<input name="close" inputmode="decimal" placeholder="25"></label><label>Show rate (%)<input name="show" inputmode="decimal" placeholder="60"></label><p class="wide mute">This sets each closer’s weekly targets for cash, deals, calls shown and calls scheduled.</p><button class="pill main">Set weekly targets</button></form></details>`);
   };
   const confirmGoal = (o) => M.confirmGoal(cfg(o.id).teamGoals, A.links().find((l) => l.offer === o.id && /^(discord|slack)cal$/.test(l.service) && l.extra?.target)?.extra.target);
@@ -210,6 +222,30 @@
     });
   };
 
+  // A closer's KPIs: what they should hit each day, and the rates and AOV they should hold.
+  ACT.closerkpis = (d) => {
+    const o = db.clients.find((x) => x.id === d.offer), p = o.team.find((x) => x.name === d.k && x.role === 'closer'), now = p.closerGoals || {}, box = (k, l) => `<label>${l}<input name="${k}" inputmode="decimal" value="${now[k] ?? ''}"></label>`;
+    openDialog(`KPIs for ${p.name}`, `<p class="mute wide">Calls and cash are what they should hit each day. Longer periods multiply them by the number of days. Close rate and AOV stay as they are. Leave a box empty for no KPI.</p>${box('scheduled', 'Calls on calendar')}${box('shown', 'Calls shown')}${box('closes', 'Calls closed')}${box('closeRate', 'Close rate (%)')}${box('cash', 'Cash collected ($)')}${box('aov', 'AOV ($)')}`, (f) => {
+      const goals = {};
+      for (const [k, v] of f) { if (!v.trim()) continue; const n = amount(v); if (n == null) return 'KPIs must be numbers of 0 or more.'; goals[k] = n; }
+      if (goals.closeRate > 100) return 'A rate can’t be more than 100%.';
+      if (goals.shown > goals.scheduled) return 'Calls shown can’t be more than calls on calendar.';
+      if (!put('clients', db.clients.map((x) => (x.id === o.id ? { ...x, team: x.team.map((y) => (y.name === p.name && y.role === 'closer' ? { ...y, closerGoals: goals } : y)) } : x)))) return 'Not saved.';
+    });
+  };
+  // A closer's numbers for one day, typed in. Each replaces that day's number; an empty box leaves it as it is.
+  ACT.closernums = (d) => {
+    const box = (k, l) => `<label>${l}<input name="${k}" inputmode="decimal" placeholder="Leave as it is"></label>`, KEYS = ['scheduled', 'shown', 'closes', 'cash'];
+    openDialog(`Numbers for ${d.k}`, `<label class="wide">Date<input type="date" name="date" value="${today()}" max="${today()}" required></label>${box('scheduled', 'Calls on calendar')}${box('shown', 'Calls shown')}${box('closes', 'Calls closed')}${box('cash', 'Cash collected ($)')}<p class="mute wide">Each number replaces that day’s, even one filled in by the calendar or payments. Leave a box empty to keep it as it is. Close rate and AOV work themselves out.</p>`, (f) => {
+      const date = f.get('date'), got = Object.fromEntries(KEYS.map((k) => [k, String(f.get(k) || '').trim() ? amount(f.get(k)) : undefined])), next = { ...db.entries };
+      if (!date || date > today()) return 'Pick a date up to today.';
+      if (Object.entries(got).some(([k, n]) => n === null || (n != null && k !== 'cash' && !Number.isInteger(n)))) return 'Calls must be whole numbers of 0 or more.';
+      if (Object.values(got).every((n) => n == null)) return 'Fill in at least one number.';
+      if (got.shown > (got.scheduled ?? Infinity) || got.closes > (got.shown ?? Infinity)) return 'Shown can’t be more than on calendar, and closed can’t be more than shown.';
+      for (const k of KEYS) if (got[k] != null) next[`${d.offer}|${d.k}|${date}|${k}Hand`] = got[k];
+      put('entries', next);
+    });
+  };
   FORMS.goal = (f, d) => {
     const [goal, each, close, shows] = ['goal', 'per', 'close', 'show'].map((k) => amount(f.get(k)));
     if (![goal, each, close, shows].every((n) => n > 0) || close > 100 || shows > 100) return alert('Fill in all four boxes. The rates must be between 0 and 100.');
